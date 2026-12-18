@@ -1,0 +1,136 @@
+{
+  "entities": {
+    "user_profile": {
+      "title": "User Profile",
+      "description": "Authenticated learner profile and interface preferences synced across devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Preferred nomenclature/UI language code."
+        },
+        "updatedAt": {
+          "type": "integer",
+          "description": "Last profile update epoch millis."
+        }
+      },
+      "required": ["uid", "preferredLanguage", "updatedAt"]
+    },
+    "user_bookmark": {
+      "title": "Anatomy Bookmark",
+      "description": "A bookmarked anatomical structure with optional personal study note.",
+      "type": "object",
+      "properties": {
+        "structureId": {
+          "type": "string",
+          "description": "Unique anatomical structure identifier."
+        },
+        "note": {
+          "type": "string",
+          "description": "Personal study note for this structure."
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Creation epoch millis."
+        }
+      },
+      "required": ["structureId", "note", "createdAt"]
+    },
+    "learning_progress": {
+      "title": "Learning Progress",
+      "description": "Mastery and spaced-repetition tracking for a lesson, flashcard, or anatomical structure.",
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string",
+          "description": "Lesson or structure identifier."
+        },
+        "itemType": {
+          "type": "string",
+          "enum": ["lesson", "flashcard", "structure"],
+          "description": "Kind of learning item."
+        },
+        "masteryLevel": {
+          "type": "integer",
+          "description": "Mastery score from 0 to 100."
+        },
+        "reviewCount": {
+          "type": "integer",
+          "description": "Number of completed reviews."
+        },
+        "lastReviewedAt": {
+          "type": "integer",
+          "description": "Last review epoch millis."
+        }
+      },
+      "required": ["itemId", "itemType", "masteryLevel", "reviewCount", "lastReviewedAt"]
+    },
+    "quiz_session": {
+      "title": "Quiz Session",
+      "description": "Completed anatomy quiz or 3D identification challenge result.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "description": "Unique session identifier."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["mcq", "identification_3d", "timed", "revision"],
+          "description": "Quiz mode."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Correct answers count."
+        },
+        "total": {
+          "type": "integer",
+          "description": "Total questions answered."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "Highest streak achieved in session."
+        },
+        "completedAt": {
+          "type": "integer",
+          "description": "Completion epoch millis."
+        }
+      },
+      "required": ["sessionId", "mode", "score", "total", "bestStreak", "completedAt"]
+    }
+  },
+  "firestore": {
+    "users": {
+      "schema": "user_profile",
+      "path": "/users/{userId}",
+      "description": "Owner-scoped user profile documents."
+    },
+    "bookmarks": {
+      "schema": "user_bookmark",
+      "path": "/users/{userId}/bookmarks/{structureId}",
+      "description": "User's bookmarked anatomical structures."
+    },
+    "learning_progress": {
+      "schema": "learning_progress",
+      "path": "/users/{userId}/learning_progress/{itemId}",
+      "description": "User's lesson and flashcard mastery records."
+    },
+    "quiz_sessions": {
+      "schema": "quiz_session",
+      "path": "/users/{userId}/quiz_sessions/{sessionId}",
+      "description": "User's saved quiz performance history."
+    }
+  }
+}

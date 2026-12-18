@@ -1,0 +1,95 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'preferredLanguage', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'preferredLanguage', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 120))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && data.preferredLanguage is string
+        && data.preferredLanguage.size() in [2, 3, 4]
+        && data.updatedAt is int
+        && data.updatedAt > 0;
+    }
+
+    function isValidBookmark(data, structureId) {
+      return data.keys().hasAll(['structureId', 'note', 'createdAt'])
+        && data.keys().hasOnly(['structureId', 'note', 'createdAt'])
+        && data.structureId is string
+        && data.structureId == structureId
+        && data.structureId.size() >= 1 && data.structureId.size() <= 128
+        && data.note is string
+        && data.note.size() <= 1000
+        && data.createdAt is int
+        && data.createdAt > 0;
+    }
+
+    function isValidLearningProgress(data, itemId) {
+      return data.keys().hasAll(['itemId', 'itemType', 'masteryLevel', 'reviewCount', 'lastReviewedAt'])
+        && data.keys().hasOnly(['itemId', 'itemType', 'masteryLevel', 'reviewCount', 'lastReviewedAt'])
+        && data.itemId is string
+        && data.itemId == itemId
+        && data.itemId.size() >= 1 && data.itemId.size() <= 128
+        && data.itemType in ['lesson', 'flashcard', 'structure']
+        && data.masteryLevel is int
+        && data.masteryLevel >= 0 && data.masteryLevel <= 100
+        && data.reviewCount is int
+        && data.reviewCount >= 0 && data.reviewCount <= 100000
+        && data.lastReviewedAt is int
+        && data.lastReviewedAt > 0;
+    }
+
+    function isValidQuizSession(data, sessionId) {
+      return data.keys().hasAll(['sessionId', 'mode', 'score', 'total', 'bestStreak', 'completedAt'])
+        && data.keys().hasOnly(['sessionId', 'mode', 'score', 'total', 'bestStreak', 'completedAt'])
+        && data.sessionId is string
+        && data.sessionId == sessionId
+        && data.sessionId.size() >= 1 && data.sessionId.size() <= 128
+        && data.mode in ['mcq', 'identification_3d', 'timed', 'revision']
+        && data.score is int && data.score >= 0
+        && data.total is int && data.total >= 1 && data.score <= data.total
+        && data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= data.total
+        && data.completedAt is int && data.completedAt > 0;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId);
+
+      match /bookmarks/{structureId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidBookmark(request.resource.data, structureId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /learning_progress/{itemId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidLearningProgress(request.resource.data, itemId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /quiz_sessions/{sessionId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidQuizSession(request.resource.data, sessionId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

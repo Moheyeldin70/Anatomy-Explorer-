@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,11 +23,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AssistChip
@@ -58,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.i18n.UiStrings
 import com.example.model.AnatomyStructure
 import com.example.model.AppLanguage
+import com.example.model.ModelFidelityTier
 
 @Composable
 fun StructureInspectorCard(
@@ -65,7 +70,10 @@ fun StructureInspectorCard(
     strings: UiStrings,
     resolvedLanguage: AppLanguage,
     isIsolated: Boolean,
+    isBookmarked: Boolean,
     onToggleIsolate: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onAskAi: () -> Unit,
     onFocusCamera: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -74,7 +82,8 @@ fun StructureInspectorCard(
 
     ElevatedCard(
         modifier = modifier
-            .widthIn(max = 600.dp)
+            .widthIn(max = 620.dp)
+            .heightIn(max = 360.dp)
             .fillMaxWidth()
             .testTag("structure_inspector_card"),
         shape = RoundedCornerShape(22.dp),
@@ -88,7 +97,7 @@ fun StructureInspectorCard(
                 .padding(14.dp)
                 .verticalScroll(rememberScrollState())
         ) {
-            // Top bar: category pill + primary EN/LA + local name + actions
+            // Top bar: category pill + fidelity badge + actions
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -99,7 +108,7 @@ fun StructureInspectorCard(
                         .clip(CircleShape)
                         .background(Color(structure.accentHex))
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.primaryContainer
@@ -108,10 +117,24 @@ fun StructureInspectorCard(
                         text = "${strings.systemName(structure.system)} • ${strings.categoryName(structure.category)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                     )
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                FidelityBadge(structure.fidelityTier)
                 Spacer(modifier = Modifier.weight(1f))
+                IconButton(
+                    onClick = onToggleBookmark,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("inspector_bookmark_button")
+                ) {
+                    Icon(
+                        imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = if (isBookmarked) strings.bookmarkedLabel else strings.bookmarkLabel,
+                        tint = if (isBookmarked) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 IconButton(
                     onClick = { expanded = !expanded },
                     modifier = Modifier
@@ -136,12 +159,12 @@ fun StructureInspectorCard(
                 }
             }
 
-            // Primary Nomenclature: English + Latin (always LTR for clean anatomical Latin alignment)
+            // Primary Nomenclature: English + Latin (always LTR)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = structure.name.english,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     )
@@ -153,7 +176,6 @@ fun StructureInspectorCard(
                 }
             }
 
-            // Localized Name when non-English is active
             if (resolvedLanguage != AppLanguage.ENGLISH) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
@@ -173,7 +195,7 @@ fun StructureInspectorCard(
                         )
                         Text(
                             text = structure.name.localName(resolvedLanguage),
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -181,7 +203,7 @@ fun StructureInspectorCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = structure.summary.get(resolvedLanguage),
                 style = MaterialTheme.typography.bodyMedium,
@@ -193,23 +215,33 @@ fun StructureInspectorCard(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Column(modifier = Modifier.padding(top = 10.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    Spacer(modifier = Modifier.height(10.dp))
 
-                    Text(
-                        text = strings.functionLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = structure.functionNote.get(resolvedLanguage),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    DetailBlock(strings.functionLabel, structure.functionNote.get(resolvedLanguage))
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    if (structure.location.isNotBlank()) {
+                        DetailBlock("Anatomical Location", structure.location)
+                    }
+                    if (structure.relationships.isNotBlank()) {
+                        DetailBlock("Anatomical Relationships", structure.relationships)
+                    }
+                    if (structure.internalStructures.isNotBlank()) {
+                        DetailBlock("Internal Structures", structure.internalStructures)
+                    }
+                    if (structure.bloodSupply.isNotBlank()) {
+                        DetailBlock("Blood Supply", structure.bloodSupply)
+                    }
+                    if (structure.nerveSupply.isNotBlank()) {
+                        DetailBlock("Innervation / Nerve Supply", structure.nerveSupply)
+                    }
+                    if (structure.variations.isNotBlank()) {
+                        DetailBlock("Anatomical Variations", structure.variations)
+                    }
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Outlined.Info,
@@ -225,8 +257,6 @@ fun StructureInspectorCard(
                         )
                     }
 
-                    // Multi-language quick reference strip (EN / LA / AR / JA / ZH)
-                    Spacer(modifier = Modifier.height(10.dp))
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -238,16 +268,13 @@ fun StructureInspectorCard(
                                     .padding(10.dp),
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
+                                Text("AR: ${structure.name.arabic}", style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    text = "AR: ${structure.name.arabic}",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    "JA: ${structure.name.japanese}  •  ZH: ${structure.name.chinese}",
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
-                                    text = "JA: ${structure.name.japanese}  •  ZH: ${structure.name.chinese}",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                                Text(
-                                    text = "ES: ${structure.name.spanish}  •  FR: ${structure.name.french}  •  DE: ${structure.name.german}",
+                                    "ES: ${structure.name.spanish}  •  FR: ${structure.name.french}  •  DE: ${structure.name.german}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -259,7 +286,7 @@ fun StructureInspectorCard(
 
             Spacer(modifier = Modifier.height(10.dp))
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 FilledTonalButton(
@@ -271,25 +298,78 @@ fun StructureInspectorCard(
                     Icon(
                         imageVector = if (isIsolated) Icons.Default.Visibility else Icons.Outlined.VisibilityOff,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isIsolated) strings.showAll else strings.isolateStructure)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isIsolated) strings.showAll else strings.isolateStructure, maxLines = 1)
                 }
 
                 AssistChip(
+                    onClick = onAskAi,
+                    label = { Text(strings.askAiLabel, maxLines = 1) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    modifier = Modifier.testTag("inspector_ask_ai_button")
+                )
+
+                AssistChip(
                     onClick = onFocusCamera,
-                    label = { Text(strings.focusIn3d) },
+                    label = { Text("3D", maxLines = 1) },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.CenterFocusStrong,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     },
                     modifier = Modifier.testTag("focus_camera_button")
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun FidelityBadge(tier: ModelFidelityTier) {
+    val (label, tint) = when (tier) {
+        ModelFidelityTier.REAL_GLB_ASSET -> "GLB" to Color(0xFF10B981)
+        ModelFidelityTier.CARDIAC_DYNAMIC_3D -> "Dynamic" to Color(0xFFF43F5E)
+        ModelFidelityTier.EDUCATIONAL_PROCEDURAL -> "Guide" to Color(0xFFF59E0B)
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = tint.copy(alpha = 0.16f)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = tint,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun DetailBlock(label: String, value: String) {
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }

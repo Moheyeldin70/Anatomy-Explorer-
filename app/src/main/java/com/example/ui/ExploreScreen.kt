@@ -27,18 +27,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FilterCenterFocus
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Woman
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -66,12 +68,21 @@ import androidx.compose.ui.unit.sp
 import com.example.i18n.UiStrings
 import com.example.model.AnatomySceneMode
 import com.example.model.BodySystem
+import com.example.model.CameraPreset
+import com.example.model.CutPlaneAxis
+import com.example.model.DissectionLayer
+import com.example.model.PhysiologySimType
 import com.example.render3d.AnatomyViewport
 import com.example.ui.theme.SystemCardioColor
 import com.example.ui.theme.SystemDigestiveColor
+import com.example.ui.theme.SystemEndocrineColor
+import com.example.ui.theme.SystemIntegumentaryColor
+import com.example.ui.theme.SystemLymphaticColor
 import com.example.ui.theme.SystemMuscularColor
 import com.example.ui.theme.SystemNervousColor
+import com.example.ui.theme.SystemReproductiveColor
 import com.example.ui.theme.SystemRespiratoryColor
+import com.example.ui.theme.SystemSensoryColor
 import com.example.ui.theme.SystemSkeletalColor
 import com.example.ui.theme.SystemUrinaryColor
 import com.example.viewmodel.AnatomyUiState
@@ -85,16 +96,21 @@ fun ExploreScreen(
     modifier: Modifier = Modifier
 ) {
     var showExplodeSlider by remember { mutableStateOf(false) }
+    var showDissectSlider by remember { mutableStateOf(false) }
+    var showSlicePanel by remember { mutableStateOf(false) }
     var showBpmSlider by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Real-time 3D OpenGL ES Viewport
+        // 1. Real-time 3D Viewport (Filament GLB PBR for Body/Female Pelvis, Dynamic Cardiac GL for Heart)
         AnatomyViewport(
             config = state.toRenderSnapshot(),
             resolvedLanguage = state.resolvedLanguage,
-            cameraResetNonce = state.cameraResetNonce,
+            cameraPresetTrigger = state.cameraPreset to state.cameraPresetNonce,
             focusTarget = state.focusTarget,
+            packManager = viewModel.packManager,
+            downloadedPackIds = state.downloadedPackIds,
             onSelectStructure = { pickedId -> viewModel.selectStructure(pickedId) },
+            onPickedRawNode = { picked -> viewModel.onPickedRawNode(picked) },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -112,24 +128,27 @@ fun ExploreScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                // Mode Switcher: Heart 3D vs Body 3D
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
                     tonalElevation = 6.dp
                 ) {
-                    Row(modifier = Modifier.padding(4.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(4.dp)
+                    ) {
                         ModeChip(
                             label = strings.modeHeart3d,
                             icon = Icons.Default.Favorite,
                             selected = state.sceneMode == AnatomySceneMode.HEART_3D,
                             onClick = {
-                                showExplodeSlider = false
+                                showDissectSlider = false
                                 viewModel.setSceneMode(AnatomySceneMode.HEART_3D)
                             },
                             testTag = "mode_heart_chip"
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         ModeChip(
                             label = strings.modeBody3d,
                             icon = Icons.Default.AccessibilityNew,
@@ -140,13 +159,23 @@ fun ExploreScreen(
                             },
                             testTag = "mode_body_chip"
                         )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        ModeChip(
+                            label = strings.modeFemale3d,
+                            icon = Icons.Default.Woman,
+                            selected = state.sceneMode == AnatomySceneMode.FEMALE_PELVIS_3D,
+                            onClick = {
+                                showBpmSlider = false
+                                viewModel.setSceneMode(AnatomySceneMode.FEMALE_PELVIS_3D)
+                            },
+                            testTag = "mode_female_chip"
+                        )
                     }
                 }
 
-                // Language / Settings Quick Button
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
                     tonalElevation = 6.dp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
@@ -155,7 +184,7 @@ fun ExploreScreen(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Language,
@@ -163,7 +192,7 @@ fun ExploreScreen(
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = state.resolvedLanguage.code.uppercase(),
                             style = MaterialTheme.typography.labelMedium,
@@ -173,8 +202,44 @@ fun ExploreScreen(
                 }
             }
 
-            // Secondary HUD bar: Systems filter in Body 3D OR Live Pulse BPM pill in Heart 3D
-            if (state.sceneMode == AnatomySceneMode.BODY_3D) {
+            // Camera Angle Preset Strip (Front, Back, Left, Right, Top, Bottom)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+            ) {
+                listOf(
+                    CameraPreset.FRONT to "Front",
+                    CameraPreset.BACK to "Back",
+                    CameraPreset.LEFT to "Left",
+                    CameraPreset.RIGHT to "Right",
+                    CameraPreset.TOP to "Top",
+                    CameraPreset.BOTTOM to "Bottom"
+                ).forEach { (preset, label) ->
+                    val active = state.cameraPreset == preset
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+                        else MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { viewModel.applyCameraPreset(preset) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("cam_${preset.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // Secondary HUD bar: 12 Body Systems filter OR Heart BPM pill
+            if (state.sceneMode != AnatomySceneMode.HEART_3D) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -192,7 +257,7 @@ fun ExploreScreen(
                                     text = strings.systemName(system),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    fontSize = 12.sp
+                                    fontSize = 11.5.sp
                                 )
                             },
                             leadingIcon = {
@@ -212,14 +277,13 @@ fun ExploreScreen(
                     }
                 }
             } else {
-                // Heart 3D physiological telemetry + BPM pill
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { showBpmSlider = !showBpmSlider }
@@ -227,27 +291,27 @@ fun ExploreScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             IconButton(
                                 onClick = { viewModel.toggleHeartbeat() },
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(48.dp)
                                     .testTag("heartbeat_toggle_button")
                             ) {
                                 Icon(
                                     imageVector = if (state.heartbeatPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                     contentDescription = if (state.heartbeatPlaying) strings.pauseHeartbeat else strings.playHeartbeat,
                                     tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "${state.bpm} ${strings.bpmUnit}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.secondary,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(end = 6.dp)
                             )
                         }
                     }
@@ -259,10 +323,7 @@ fun ExploreScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .background(
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                                RoundedCornerShape(10.dp)
-                            )
+                            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
@@ -270,17 +331,14 @@ fun ExploreScreen(
                 AnimatedVisibility(visible = showBpmSlider) {
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
                         modifier = Modifier.widthIn(max = 320.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            Text(
-                                text = "40",
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            Text("40", style = MaterialTheme.typography.labelSmall)
                             Slider(
                                 value = state.bpm.toFloat(),
                                 onValueChange = { viewModel.setBpm(it.toInt()) },
@@ -289,22 +347,16 @@ fun ExploreScreen(
                                     thumbColor = MaterialTheme.colorScheme.secondary,
                                     activeTrackColor = MaterialTheme.colorScheme.secondary
                                 ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 8.dp)
-                                    .testTag("bpm_slider")
+                                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag("bpm_slider")
                             )
-                            Text(
-                                text = "180",
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            Text("180", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
         }
 
-        // 3. Bottom Controls & Selected Structure Inspector
+        // 3. Bottom Controls & Inspector Card
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
@@ -313,41 +365,92 @@ fun ExploreScreen(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Optional Explode Slider
-            AnimatedVisibility(visible = showExplodeSlider) {
+            // Optional Dissection Layer Slider (Skin -> Deep Viscera)
+            AnimatedVisibility(visible = showDissectSlider) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    modifier = Modifier.widthIn(max = 420.dp)
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    modifier = Modifier.widthIn(max = 460.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = strings.explodeView,
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                    val activeLayer = DissectionLayer.entries.getOrNull(state.dissectionDepth) ?: DissectionLayer.SKIN
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(strings.dissectionLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Layer ${state.dissectionDepth + 1}/8: ${strings.dissectionLayerName(activeLayer)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         Slider(
-                            value = state.explodeAmount,
-                            onValueChange = { viewModel.setExplodeAmount(it) },
-                            valueRange = 0f..1f,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 10.dp)
-                                .testTag("explode_slider")
-                        )
-                        Text(
-                            text = "${(state.explodeAmount * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall
+                            value = state.dissectionDepth.toFloat(),
+                            onValueChange = { viewModel.setDissectionDepth(it.toInt()) },
+                            valueRange = 0f..7f,
+                            steps = 6,
+                            modifier = Modifier.testTag("dissection_slider")
                         )
                     }
                 }
             }
 
-            // Structure Inspector Card (when tapped or selected)
+            // Optional Cross-Section Slice Panel
+            AnimatedVisibility(visible = showSlicePanel) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    modifier = Modifier.widthIn(max = 460.dp)
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            CutPlaneAxis.entries.forEach { axis ->
+                                FilterChip(
+                                    selected = state.cutPlaneAxis == axis,
+                                    onClick = { viewModel.setCutPlane(axis) },
+                                    label = { Text(axis.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 11.sp) },
+                                    modifier = Modifier.testTag("slice_${axis.name.lowercase()}")
+                                )
+                            }
+                        }
+                        if (state.cutPlaneAxis != CutPlaneAxis.NONE) {
+                            Slider(
+                                value = state.cutPlaneOffset,
+                                onValueChange = { viewModel.setCutPlane(state.cutPlaneAxis, it) },
+                                valueRange = -1f..1f,
+                                modifier = Modifier.testTag("slice_offset_slider")
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Optional Explode Slider
+            AnimatedVisibility(visible = showExplodeSlider) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                    modifier = Modifier.widthIn(max = 420.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                    ) {
+                        Text(strings.explodeView, style = MaterialTheme.typography.labelMedium)
+                        Slider(
+                            value = state.explodeAmount,
+                            onValueChange = { viewModel.setExplodeAmount(it) },
+                            valueRange = 0f..1f,
+                            modifier = Modifier.weight(1f).padding(horizontal = 10.dp).testTag("explode_slider")
+                        )
+                        Text("${(state.explodeAmount * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+
+            // Selected Structure Inspector Card
             AnimatedVisibility(
                 visible = state.selectedStructure != null,
                 enter = fadeIn() + slideInVertically { it / 2 },
@@ -359,41 +462,49 @@ fun ExploreScreen(
                         strings = strings,
                         resolvedLanguage = state.resolvedLanguage,
                         isIsolated = state.isolateSelected,
+                        isBookmarked = structure.id in state.bookmarkedIds,
                         onToggleIsolate = { viewModel.toggleIsolate() },
+                        onToggleBookmark = { viewModel.toggleBookmark(structure.id) },
+                        onAskAi = {
+                            viewModel.askAi(
+                                "Explain ${structure.name.english} (${structure.name.latin}) including function and clinical relevance."
+                            )
+                        },
                         onFocusCamera = { viewModel.inspectStructureIn3d(structure) },
                         onDismiss = { viewModel.selectStructure(null) }
                     )
                 }
             }
 
-            // Compact 3D Tool Dock
+            // Compact Professional 3D Tool Dock
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
                 tonalElevation = 8.dp,
                 modifier = Modifier
-                    .widthIn(max = 560.dp)
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                        RoundedCornerShape(18.dp)
-                    )
+                    .widthIn(max = 620.dp)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(18.dp))
             ) {
                 Row(
                     modifier = Modifier
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ToolDockButton(
-                        icon = Icons.Default.Grain,
-                        label = strings.xrayMode,
-                        active = state.xrayMode,
-                        onClick = { viewModel.toggleXray() },
-                        testTag = "tool_xray"
-                    )
-                    if (state.sceneMode == AnatomySceneMode.HEART_3D) {
+                    if (state.sceneMode != AnatomySceneMode.HEART_3D) {
+                        ToolDockButton(
+                            icon = Icons.Default.Layers,
+                            label = strings.dissectionLabel,
+                            active = showDissectSlider || state.dissectionDepth > 0,
+                            onClick = {
+                                showDissectSlider = !showDissectSlider
+                                showSlicePanel = false
+                                showExplodeSlider = false
+                            },
+                            testTag = "tool_dissect"
+                        )
+                    } else {
                         ToolDockButton(
                             icon = Icons.Default.Layers,
                             label = strings.cutawayMode,
@@ -408,29 +519,70 @@ fun ExploreScreen(
                             onClick = { viewModel.toggleBloodFlow() },
                             testTag = "tool_flow"
                         )
-                    } else {
-                        ToolDockButton(
-                            icon = Icons.Default.Visibility,
-                            label = strings.showAll,
-                            active = state.visibleSystems.size == BodySystem.entries.size,
-                            onClick = { viewModel.showAllSystems() },
-                            testTag = "tool_show_all"
-                        )
                     }
+                    ToolDockButton(
+                        icon = Icons.Default.ContentCut,
+                        label = strings.cutPlaneLabel,
+                        active = showSlicePanel || state.cutPlaneAxis != CutPlaneAxis.NONE,
+                        onClick = {
+                            showSlicePanel = !showSlicePanel
+                            showDissectSlider = false
+                            showExplodeSlider = false
+                        },
+                        testTag = "tool_slice"
+                    )
+                    ToolDockButton(
+                        icon = Icons.Default.Grain,
+                        label = strings.xrayMode,
+                        active = state.xrayMode,
+                        onClick = { viewModel.toggleXray() },
+                        testTag = "tool_xray"
+                    )
                     ToolDockButton(
                         icon = Icons.Default.OpenInFull,
                         label = strings.explodeView,
                         active = showExplodeSlider || state.explodeAmount > 0.02f,
-                        onClick = { showExplodeSlider = !showExplodeSlider },
+                        onClick = {
+                            showExplodeSlider = !showExplodeSlider
+                            showDissectSlider = false
+                            showSlicePanel = false
+                        },
                         testTag = "tool_explode"
                     )
                     ToolDockButton(
-                        icon = Icons.Default.Label,
-                        label = strings.labelsToggle,
-                        active = state.showLabels,
-                        onClick = { viewModel.toggleLabels() },
-                        testTag = "tool_labels"
+                        icon = Icons.Default.MonitorHeart,
+                        label = strings.simulationsLabel,
+                        active = state.showSimulationsSheet,
+                        onClick = {
+                            val defaultSim = when (state.selectedStructure?.system) {
+                                BodySystem.RESPIRATORY -> PhysiologySimType.LUNG_VENTILATION
+                                BodySystem.DIGESTIVE -> PhysiologySimType.DIGESTIVE_PERISTALSIS
+                                BodySystem.URINARY -> PhysiologySimType.RENAL_FILTRATION
+                                BodySystem.NERVOUS -> PhysiologySimType.NEURAL_CONDUCTION
+                                BodySystem.MUSCULAR -> PhysiologySimType.MUSCLE_CONTRACTION
+                                else -> PhysiologySimType.CARDIAC_CYCLE
+                            }
+                            viewModel.openSimulations(true, defaultSim)
+                        },
+                        testTag = "tool_physio"
                     )
+                    if (state.sceneMode != AnatomySceneMode.HEART_3D) {
+                        ToolDockButton(
+                            icon = Icons.Default.Visibility,
+                            label = strings.showAll,
+                            active = state.visibleSystems.size == BodySystem.entries.size && state.dissectionDepth == 0,
+                            onClick = { viewModel.showAllSystems() },
+                            testTag = "tool_show_all"
+                        )
+                    } else {
+                        ToolDockButton(
+                            icon = Icons.Default.Label,
+                            label = strings.labelsToggle,
+                            active = state.showLabels,
+                            onClick = { viewModel.toggleLabels() },
+                            testTag = "tool_labels"
+                        )
+                    }
                     ToolDockButton(
                         icon = Icons.Default.Refresh,
                         label = strings.resetCamera,
@@ -441,6 +593,16 @@ fun ExploreScreen(
                 }
             }
         }
+    }
+
+    if (state.showSimulationsSheet) {
+        PhysiologySimSheet(
+            activeSim = state.activeSimulation,
+            bpm = state.bpm,
+            onSelectSim = { viewModel.setActiveSimulation(it) },
+            onBpmChanged = { viewModel.setBpm(it) },
+            onDismiss = { viewModel.openSimulations(false) }
+        )
     }
 }
 
@@ -460,21 +622,17 @@ private fun ModeChip(
             .clip(RoundedCornerShape(12.dp))
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag(testTag)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = fg,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Spacer(modifier = Modifier.width(5.dp))
         Text(
             text = label,
             color = fg,
             style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
         )
     }
 }
@@ -498,23 +656,14 @@ private fun ToolDockButton(
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag(testTag)
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = fg,
-            modifier = Modifier.size(20.dp)
-        )
+        Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            color = fg,
-            fontSize = 10.5.sp,
-            maxLines = 1
-        )
+        Text(text = label, color = fg, fontSize = 10.sp, maxLines = 1)
     }
 }
 
-private fun systemColor(system: BodySystem): Color = when (system) {
+fun systemColor(system: BodySystem): Color = when (system) {
+    BodySystem.INTEGUMENTARY -> SystemIntegumentaryColor
     BodySystem.CARDIOVASCULAR -> SystemCardioColor
     BodySystem.SKELETAL -> SystemSkeletalColor
     BodySystem.MUSCULAR -> SystemMuscularColor
@@ -522,4 +671,8 @@ private fun systemColor(system: BodySystem): Color = when (system) {
     BodySystem.NERVOUS -> SystemNervousColor
     BodySystem.DIGESTIVE -> SystemDigestiveColor
     BodySystem.URINARY -> SystemUrinaryColor
+    BodySystem.ENDOCRINE -> SystemEndocrineColor
+    BodySystem.LYMPHATIC -> SystemLymphaticColor
+    BodySystem.REPRODUCTIVE -> SystemReproductiveColor
+    BodySystem.SENSORY -> SystemSensoryColor
 }

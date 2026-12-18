@@ -7,13 +7,11 @@ import com.example.data.AnatomyCatalog
 import com.example.model.AnatomySceneMode
 import com.example.model.AnatomyStructure
 import com.example.model.BodySystem
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
-import java.nio.ShortBuffer
+import com.example.model.CameraPreset
+import com.example.model.CutPlaneAxis
+import com.example.model.RenderQuality
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
-import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
@@ -30,16 +28,21 @@ data class ProjectedPin(
 data class RenderConfigSnapshot(
     val sceneMode: AnatomySceneMode = AnatomySceneMode.HEART_3D,
     val visibleSystems: Set<BodySystem> = BodySystem.entries.toSet(),
+    val systemOpacity: Map<BodySystem, Float> = emptyMap(),
+    val dissectionDepth: Int = 0, // 0 = show all, up to 7 = deepest internal organs
     val selectedId: String? = null,
     val isolateSelected: Boolean = false,
     val xrayMode: Boolean = false,
     val cutawayValves: Boolean = false,
     val explodeAmount: Float = 0f,
+    val cutPlaneAxis: CutPlaneAxis = CutPlaneAxis.NONE,
+    val cutPlaneOffset: Float = 0f, // -1f..1f
     val showBloodFlow: Boolean = true,
     val heartbeatPlaying: Boolean = true,
     val bpm: Int = 72,
     val darkTheme: Boolean = true,
-    val showPins: Boolean = true
+    val showPins: Boolean = true,
+    val quality: RenderQuality = RenderQuality.BALANCED
 )
 
 class AnatomyGlRenderer(
@@ -49,7 +52,6 @@ class AnatomyGlRenderer(
     @Volatile
     var config: RenderConfigSnapshot = RenderConfigSnapshot()
 
-    // Camera state (thread-safe volatile for UI gestures -> GL thread)
     @Volatile var targetYaw = 18f
     @Volatile var targetPitch = 8f
     @Volatile var targetZoom = 3.2f
@@ -68,7 +70,6 @@ class AnatomyGlRenderer(
     private val projMatrix = FloatArray(16)
     private val viewMatrix = FloatArray(16)
     private val modelMatrix = FloatArray(16)
-    private val mvMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
     private val invViewProj = FloatArray(16)
 
@@ -82,6 +83,9 @@ class AnatomyGlRenderer(
     private var uSpecStrengthHandle = 0
     private var uSelectedHandle = 0
     private var uTimeHandle = 0
+    private var uClipNormalHandle = 0
+    private var uClipOffsetHandle = 0
+    private var uClipActiveHandle = 0
     private var aPosHandle = 0
     private var aNormalHandle = 0
 
@@ -111,23 +115,34 @@ class AnatomyGlRenderer(
         }
     }
 
+    fun applyCameraPreset(preset: CameraPreset, mode: AnatomySceneMode) {
+        val baseZoom = if (mode == AnatomySceneMode.HEART_3D) 3.1f else 5.0f
+        when (preset) {
+            CameraPreset.FRONT -> { targetYaw = 0f; targetPitch = 4f; targetZoom = baseZoom; targetPanX = 0f; targetPanY = 0f }
+            CameraPreset.BACK -> { targetYaw = 180f; targetPitch = 4f; targetZoom = baseZoom; targetPanX = 0f; targetPanY = 0f }
+            CameraPreset.LEFT -> { targetYaw = 90f; targetPitch = 4f; targetZoom = baseZoom; targetPanX = 0f; targetPanY = 0f }
+            CameraPreset.RIGHT -> { targetYaw = -90f; targetPitch = 4f; targetZoom = baseZoom; targetPanX = 0f; targetPanY = 0f }
+            CameraPreset.TOP -> { targetYaw = 0f; targetPitch = 78f; targetZoom = baseZoom; targetPanX = 0f; targetPanY = 0f }
+            CameraPreset.BOTTOM -> { targetYaw = 0f; targetPitch = -78f; targetZoom = baseZoom; targetPanX = 0f; targetPanY = 0f }
+            CameraPreset.RESET -> resetCameraForMode(mode)
+        }
+    }
+
     fun focusOnStructure(structure: AnatomyStructure) {
-        val (ax, ay, az) = Triple(structure.anchorX, structure.anchorY, structure.anchorZ)
-        targetPanX = ax
-        targetPanY = ay
+        targetPanX = structure.anchorX
+        targetPanY = structure.anchorY
         if (structure.sceneMode == AnatomySceneMode.HEART_3D) {
-            targetZoom = 2.6f
-            if (az < -0.1f) targetYaw = 155f
+            targetZoom = 2.55f
+            if (structure.anchorZ < -0.1f) targetYaw = 155f
         } else {
             targetZoom = if (structure.id == "org_brain" || structure.id.startsWith("bone_cranium")) 2.4f else 3.2f
-            if (az < -0.1f) targetYaw = 165f
+            if (structure.anchorZ < -0.1f) targetYaw = 165f
         }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
-        GLES20.glEnable(GLES20.GL_CULL_FACE)
-        GLES20.glCullFace(GLES20.GL_BACK)
+        GLES20.glDisable(GLES20.GL_CULL_FACE) // Allow viewing cross-section interiors cleanly
 
         programId = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
         uMvpHandle = GLES20.glGetUniformLocation(programId, "uMvpMatrix")
@@ -139,6 +154,9 @@ class AnatomyGlRenderer(
         uSpecStrengthHandle = GLES20.glGetUniformLocation(programId, "uSpecStrength")
         uSelectedHandle = GLES20.glGetUniformLocation(programId, "uSelected")
         uTimeHandle = GLES20.glGetUniformLocation(programId, "uTime")
+        uClipNormalHandle = GLES20.glGetUniformLocation(programId, "uClipNormal")
+        uClipOffsetHandle = GLES20.glGetUniformLocation(programId, "uClipOffset")
+        uClipActiveHandle = GLES20.glGetUniformLocation(programId, "uClipActive")
         aPosHandle = GLES20.glGetAttribLocation(programId, "aPosition")
         aNormalHandle = GLES20.glGetAttribLocation(programId, "aNormal")
 
@@ -172,13 +190,12 @@ class AnatomyGlRenderer(
 
         val snap = config
         if (snap.darkTheme) {
-            GLES20.glClearColor(0.027f, 0.047f, 0.078f, 1f)
+            GLES20.glClearColor(0.024f, 0.043f, 0.075f, 1f)
         } else {
             GLES20.glClearColor(0.92f, 0.945f, 0.975f, 1f)
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
-        // Smooth camera damping
         val damp = (dt * 12f).coerceAtMost(1f)
         curYaw += (targetYaw - curYaw) * damp
         curPitch += (targetPitch - curPitch) * damp
@@ -186,7 +203,6 @@ class AnatomyGlRenderer(
         curPanX += (targetPanX - curPanX) * damp
         curPanY += (targetPanY - curPanY) * damp
 
-        // Physiological cardiac beat phase
         if (snap.heartbeatPlaying) {
             heartPhase = (heartPhase + dt * (snap.bpm / 60f)) % 1f
         }
@@ -212,13 +228,23 @@ class AnatomyGlRenderer(
         GLES20.glUniform3f(uViewPosHandle, eyeX, eyeY, eyeZ)
         GLES20.glUniform1f(uTimeHandle, elapsedSec)
 
-        val parts = if (snap.sceneMode == AnatomySceneMode.HEART_3D) heartMeshes else bodyMeshes
+        // Cross-section clip plane
+        val (nx, ny, nz, clipOn) = when (snap.cutPlaneAxis) {
+            CutPlaneAxis.NONE -> floatArrayOf(0f, 1f, 0f, 0f)
+            CutPlaneAxis.AXIAL -> floatArrayOf(0f, 1f, 0f, 1f)
+            CutPlaneAxis.SAGITTAL -> floatArrayOf(1f, 0f, 0f, 1f)
+            CutPlaneAxis.CORONAL -> floatArrayOf(0f, 0f, 1f, 1f)
+        }
+        GLES20.glUniform3f(uClipNormalHandle, nx, ny, nz)
+        GLES20.glUniform1f(uClipOffsetHandle, snap.cutPlaneOffset * 1.15f)
+        GLES20.glUniform1f(uClipActiveHandle, clipOn)
 
+        val parts = if (snap.sceneMode == AnatomySceneMode.HEART_3D) heartMeshes else bodyMeshes
         val opaquePass = ArrayList<Pair<MeshPart, Float>>()
         val alphaPass = ArrayList<Pair<MeshPart, Float>>()
 
         for (part in parts) {
-            if (snap.sceneMode == AnatomySceneMode.BODY_3D && part.system !in snap.visibleSystems) {
+            if (snap.sceneMode != AnatomySceneMode.HEART_3D && part.system !in snap.visibleSystems) {
                 continue
             }
             if (snap.sceneMode == AnatomySceneMode.HEART_3D && part.isInternalValve && !snap.cutawayValves && !snap.xrayMode) {
@@ -233,19 +259,16 @@ class AnatomyGlRenderer(
             }
         }
 
-        // 1. Opaque Pass
         GLES20.glDisable(GLES20.GL_BLEND)
         GLES20.glDepthMask(true)
-        for ((part, alpha) in opaquePass) {
-            drawMeshPart(part, alpha, snap, vpMatrix)
+        for ((part, _) in opaquePass) {
+            drawMeshPart(part, 1f, snap, vpMatrix)
         }
 
-        // 2. Blood Flow Particles in Heart 3D mode
         if (snap.sceneMode == AnatomySceneMode.HEART_3D && snap.showBloodFlow) {
             drawBloodFlowParticles(snap, vpMatrix)
         }
 
-        // 3. Translucent X-Ray / Ghost Pass
         if (alphaPass.isNotEmpty()) {
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
@@ -257,7 +280,6 @@ class AnatomyGlRenderer(
             GLES20.glDisable(GLES20.GL_BLEND)
         }
 
-        // Project 3D pin anchors periodically for Compose overlay
         pinFrameCounter++
         if (snap.showPins && pinFrameCounter % 2 == 0) {
             projectPins(snap, vpMatrix)
@@ -267,25 +289,22 @@ class AnatomyGlRenderer(
     private fun computePartAlpha(part: MeshPart, snap: RenderConfigSnapshot): Float {
         val isSelected = snap.selectedId == part.structureId
         if (isSelected) return 1f
+        if (snap.isolateSelected && snap.selectedId != null) return 0.09f
 
-        if (snap.isolateSelected && snap.selectedId != null) {
-            return 0.09f
-        }
-
+        val systemAlpha = snap.systemOpacity[part.system] ?: 1f
         if (snap.sceneMode == AnatomySceneMode.HEART_3D && snap.cutawayValves && !part.isInternalValve) {
-            return if (part.structureId == "heart_lv" || part.structureId == "heart_rv") 0.22f else 0.42f
+            return (if (part.structureId == "heart_lv" || part.structureId == "heart_rv") 0.22f else 0.42f) * systemAlpha
         }
-
         if (snap.xrayMode) {
-            return when {
+            return (when {
                 part.isInternalValve -> 1f
                 part.structureId == "org_heart" -> 0.95f
                 part.system == BodySystem.MUSCULAR -> 0.20f
                 part.system == BodySystem.SKELETAL -> 0.34f
                 else -> 0.32f
-            }
+            }) * systemAlpha
         }
-        return 1f
+        return systemAlpha
     }
 
     private fun drawMeshPart(
@@ -332,7 +351,6 @@ class AnatomyGlRenderer(
     }
 
     private fun lubDubPulse(p: Float): Float {
-        // Sharp physiological systolic contraction followed by gentle diastolic recoil
         val systole = exp(-((p - 0.18f) / 0.085f).pow(2))
         val dicrotic = 0.45f * exp(-((p - 0.42f) / 0.10f).pow(2))
         return (systole + dicrotic).coerceIn(0f, 1.2f)
@@ -385,7 +403,7 @@ class AnatomyGlRenderer(
         val outVec = FloatArray(4)
 
         for (s in list) {
-            if (snap.sceneMode == AnatomySceneMode.BODY_3D && s.system !in snap.visibleSystems) continue
+            if (snap.sceneMode != AnatomySceneMode.HEART_3D && s.system !in snap.visibleSystems) continue
             if (snap.isolateSelected && snap.selectedId != null && snap.selectedId != s.id) continue
             if (snap.sceneMode == AnatomySceneMode.HEART_3D &&
                 (s.id == "heart_mitral" || s.id == "heart_tricuspid" || s.id == "heart_semilunar") &&
@@ -414,7 +432,6 @@ class AnatomyGlRenderer(
     fun pickStructureAt(screenX: Float, screenY: Float): String? {
         val snap = config
         val parts = if (snap.sceneMode == AnatomySceneMode.HEART_3D) heartMeshes else bodyMeshes
-
         val ndcX = (2f * screenX) / viewportWidth - 1f
         val ndcY = 1f - (2f * screenY) / viewportHeight
 
@@ -432,7 +449,7 @@ class AnatomyGlRenderer(
         var bestT = Float.MAX_VALUE
 
         for (part in parts) {
-            if (snap.sceneMode == AnatomySceneMode.BODY_3D && part.system !in snap.visibleSystems) continue
+            if (snap.sceneMode != AnatomySceneMode.HEART_3D && part.system !in snap.visibleSystems) continue
             if (snap.sceneMode == AnatomySceneMode.HEART_3D && part.isInternalValve && !snap.cutawayValves && !snap.xrayMode) continue
 
             val explode = part.explodeOffset * snap.explodeAmount
@@ -497,35 +514,47 @@ class AnatomyGlRenderer(
             uniform float uSpecStrength;
             uniform float uSelected;
             uniform float uTime;
+            uniform vec3 uClipNormal;
+            uniform float uClipOffset;
+            uniform float uClipActive;
             varying vec3 vWorldPos;
             varying vec3 vNormal;
 
             void main() {
+                if (uClipActive > 0.5 && dot(vWorldPos, uClipNormal) > uClipOffset) {
+                    discard;
+                }
+
                 vec3 N = normalize(vNormal);
+                if (!gl_FrontFacing) N = -N;
                 vec3 V = normalize(uViewPos - vWorldPos);
 
-                // Key studio light (upper right front)
+                // Studio key light + cool clinical rim fill
                 vec3 L1 = normalize(vec3(2.5, 3.2, 3.8));
                 float diff1 = max(dot(N, L1), 0.0);
 
-                // Cool clinical fill light (lower left back)
                 vec3 L2 = normalize(vec3(-2.6, -1.2, -1.5));
                 float diff2 = max(dot(N, L2), 0.0);
 
-                // Blinn-Phong specular
+                // Wet serosal specular highlight
                 vec3 H = normalize(L1 + V);
                 float spec = pow(max(dot(N, H), 0.0), uShininess) * uSpecStrength;
 
-                // Fresnel rim highlight
-                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
+                // Subsurface scatter wrap + Fresnel rim
+                float wrap = max(0.0, (dot(N, L1) + 0.45) / 1.45);
+                float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.6);
 
-                vec3 ambient = uBaseColor * 0.30;
-                vec3 keyContrib = uBaseColor * diff1 * 0.72;
+                vec3 ambient = uBaseColor * 0.28;
+                vec3 keyContrib = uBaseColor * (diff1 * 0.62 + wrap * 0.22);
                 vec3 fillContrib = mix(uBaseColor, vec3(0.25, 0.70, 0.90), 0.35) * diff2 * 0.28;
                 vec3 rimColor = mix(vec3(0.18, 0.80, 0.95), vec3(1.0, 0.92, 0.45), uSelected);
-                float rimIntensity = mix(0.26, 0.85 + 0.15 * sin(uTime * 5.0), uSelected);
+                float rimIntensity = mix(0.24, 0.85 + 0.15 * sin(uTime * 5.0), uSelected);
 
                 vec3 color = ambient + keyContrib + fillContrib + vec3(spec) + rimColor * fresnel * rimIntensity;
+                if (!gl_FrontFacing && uClipActive > 0.5) {
+                    // Internal cross-section tint
+                    color = mix(color, vec3(0.75, 0.18, 0.24), 0.35);
+                }
                 if (uSelected > 0.5) {
                     color = mix(color, vec3(0.20, 0.92, 1.0), 0.16 + 0.08 * sin(uTime * 5.0));
                 }

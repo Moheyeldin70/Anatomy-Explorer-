@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.ViewInAr
@@ -29,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -37,7 +40,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.firebase.configureAppCheck
 import com.example.i18n.AppLocalization
+import com.example.ui.AiTutorScreen
 import com.example.ui.AtlasScreen
 import com.example.ui.ExploreScreen
 import com.example.ui.QuizScreen
@@ -49,9 +54,13 @@ import com.example.viewmodel.MainTab
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
         setContent {
             val vm: AnatomyViewModel = viewModel()
+            LaunchedEffect(Unit) {
+                vm.trySilentSignIn(this@MainActivity)
+            }
             CorAtlasApp(vm)
         }
     }
@@ -64,7 +73,6 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
     val strings = AppLocalization.forLanguage(resolvedLang)
     val layoutDir = if (resolvedLang.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
-    // Handle back navigation gracefully when on secondary tabs or inspector open
     BackHandler(enabled = state.activeTab != MainTab.EXPLORE || state.selectedStructureId != null) {
         if (state.activeTab != MainTab.EXPLORE) {
             viewModel.selectTab(MainTab.EXPLORE)
@@ -135,7 +143,11 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
                             }
                         }
 
-                        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        ) {
                             when (state.activeTab) {
                                 MainTab.EXPLORE -> ExploreScreen(
                                     state = state,
@@ -147,7 +159,12 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
                                     strings = strings,
                                     viewModel = viewModel
                                 )
-                                MainTab.QUIZ -> QuizScreen(
+                                MainTab.LEARN -> QuizScreen(
+                                    state = state,
+                                    strings = strings,
+                                    viewModel = viewModel
+                                )
+                                MainTab.AI_TUTOR -> AiTutorScreen(
                                     state = state,
                                     strings = strings,
                                     viewModel = viewModel
@@ -159,11 +176,9 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
 
                 if (state.showSettingsSheet) {
                     SettingsSheet(
-                        currentLanguage = state.language,
-                        darkTheme = state.darkTheme,
+                        state = state,
                         strings = strings,
-                        onSelectLanguage = { viewModel.setLanguage(it) },
-                        onSetDarkTheme = { viewModel.setDarkTheme(it) },
+                        viewModel = viewModel,
                         onDismiss = { viewModel.openSettings(false) }
                     )
                 }
@@ -175,5 +190,6 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
 private fun tabMeta(tab: MainTab, strings: com.example.i18n.UiStrings) = when (tab) {
     MainTab.EXPLORE -> Triple(strings.tabExplore, Icons.Filled.ViewInAr, Icons.Outlined.ViewInAr)
     MainTab.ATLAS -> Triple(strings.tabAtlas, Icons.Filled.MenuBook, Icons.Outlined.MenuBook)
-    MainTab.QUIZ -> Triple(strings.tabQuiz, Icons.Filled.School, Icons.Outlined.School)
+    MainTab.LEARN -> Triple(strings.tabQuiz, Icons.Filled.School, Icons.Outlined.School)
+    MainTab.AI_TUTOR -> Triple(strings.tabAiTutor, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
 }

@@ -36,9 +36,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.data.assets.ModelPackManager
 import com.example.model.AnatomySceneMode
 import com.example.model.AnatomyStructure
 import com.example.model.AppLanguage
+import com.example.model.CameraPreset
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -46,11 +48,35 @@ import kotlin.math.roundToInt
 fun AnatomyViewport(
     config: RenderConfigSnapshot,
     resolvedLanguage: AppLanguage,
-    cameraResetNonce: Int,
+    cameraPresetTrigger: Pair<CameraPreset, Int>,
     focusTarget: AnatomyStructure?,
+    packManager: ModelPackManager,
+    downloadedPackIds: Set<String>,
     onSelectStructure: (String?) -> Unit,
+    onPickedRawNode: (PickedMeshNode?) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (config.sceneMode == AnatomySceneMode.BODY_3D ||
+        config.sceneMode == AnatomySceneMode.FEMALE_PELVIS_3D
+    ) {
+        FilamentBodyViewport(
+            config = config,
+            packManager = packManager,
+            downloadedPackIds = downloadedPackIds,
+            cameraPresetTrigger = cameraPresetTrigger,
+            focusTarget = focusTarget,
+            onNodePicked = { picked ->
+                onPickedRawNode(picked)
+                if (picked?.matchedStructure != null) {
+                    onSelectStructure(picked.matchedStructure.id)
+                }
+            },
+            modifier = modifier
+        )
+        return
+    }
+
+    // HEART_3D Dynamic Physiological Cardiac Studio (OpenGL ES 2.0 real-time chambers + blood flow + cutaway)
     var projectedPins by remember { mutableStateOf<List<ProjectedPin>>(emptyList()) }
     val renderer = remember {
         AnatomyGlRenderer { pins ->
@@ -62,8 +88,8 @@ fun AnatomyViewport(
         renderer.config = config
     }
 
-    LaunchedEffect(cameraResetNonce, config.sceneMode) {
-        renderer.resetCameraForMode(config.sceneMode)
+    LaunchedEffect(cameraPresetTrigger, config.sceneMode) {
+        renderer.applyCameraPreset(cameraPresetTrigger.first, config.sceneMode)
     }
 
     LaunchedEffect(focusTarget?.id) {
@@ -155,6 +181,7 @@ fun AnatomyViewport(
                                 val elapsed = System.currentTimeMillis() - downTime
                                 if (!multiTouchActive && dist < 20f && elapsed < 300L) {
                                     val picked = renderer.pickStructureAt(event.x, event.y)
+                                    onPickedRawNode(null)
                                     onSelectStructure(picked)
                                 }
                                 true
@@ -167,7 +194,6 @@ fun AnatomyViewport(
             }
         )
 
-        // 3D-projected floating anatomical callout pins (LTR-locked inside for clean EN/LA tags, with local name if non-EN)
         AnimatedVisibility(
             visible = config.showPins,
             enter = fadeIn(),
@@ -180,7 +206,10 @@ fun AnatomyViewport(
                 sceneMode = config.sceneMode,
                 resolvedLanguage = resolvedLanguage,
                 darkTheme = config.darkTheme,
-                onPinClick = { onSelectStructure(it.id) }
+                onPinClick = {
+                    onPickedRawNode(null)
+                    onSelectStructure(it.id)
+                }
             )
         }
     }
@@ -196,7 +225,6 @@ private fun PinOverlayLayer(
     onPinClick: (AnatomyStructure) -> Unit
 ) {
     val density = LocalDensity.current
-    // Filter/limit overlapping pins so the viewport remains legible and uncluttered
     val visiblePins = remember(pins, selectedId, sceneMode) {
         val sorted = pins.sortedWith(
             compareByDescending<ProjectedPin> { it.structure.id == selectedId }
@@ -240,7 +268,6 @@ private fun PinOverlayLayer(
                 else -> Color(0xFF475569)
             }
 
-            // Keep English & Latin label cleanly formatted while showing local script when active
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Column(
                     modifier = Modifier
