@@ -27,7 +27,7 @@ abstract class CorAtlasDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: CorAtlasDatabase? = null
 
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "ALTER TABLE learning_progress ADD COLUMN intervalDays INTEGER NOT NULL DEFAULT 1"
@@ -66,6 +66,7 @@ abstract class CorAtlasDatabase : RoomDatabase() {
                     "coratlas_offline.db"
                 )
                     .addMigrations(MIGRATION_1_2)
+                    .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }

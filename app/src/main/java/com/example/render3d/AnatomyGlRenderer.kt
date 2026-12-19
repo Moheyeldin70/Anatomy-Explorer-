@@ -3,6 +3,9 @@ package com.example.render3d
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import com.example.data.AnatomyCatalog
 import com.example.model.AnatomySceneMode
 import com.example.model.AnatomyStructure
@@ -90,11 +93,13 @@ class AnatomyGlRenderer(
     private var aPosHandle = 0
     private var aNormalHandle = 0
 
-    private lateinit var heartMeshes: List<MeshPart>
-    private lateinit var bodyMeshes: List<MeshPart>
-    private lateinit var flowPaths: List<FlowPath>
-    private lateinit var particleMesh: MeshPart
+    @Volatile private var heartMeshes: List<MeshPart> = emptyList()
+    @Volatile private var bodyMeshes: List<MeshPart> = emptyList()
+    @Volatile private var flowPaths: List<FlowPath> = emptyList()
+    @Volatile private var particleMesh: MeshPart? = null
+    @Volatile private var surfacesReady = false
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var lastFrameNanos = System.nanoTime()
     private var heartPhase = 0f
     private var elapsedSec = 0f
@@ -146,20 +151,22 @@ class AnatomyGlRenderer(
         GLES20.glDisable(GLES20.GL_CULL_FACE) // Allow viewing cross-section interiors cleanly
 
         programId = compileProgram(VERTEX_SHADER, FRAGMENT_SHADER)
-        uMvpHandle = GLES20.glGetUniformLocation(programId, "uMvpMatrix")
-        uModelHandle = GLES20.glGetUniformLocation(programId, "uModelMatrix")
-        uViewPosHandle = GLES20.glGetUniformLocation(programId, "uViewPos")
-        uBaseColorHandle = GLES20.glGetUniformLocation(programId, "uBaseColor")
-        uAlphaHandle = GLES20.glGetUniformLocation(programId, "uAlpha")
-        uShininessHandle = GLES20.glGetUniformLocation(programId, "uShininess")
-        uSpecStrengthHandle = GLES20.glGetUniformLocation(programId, "uSpecStrength")
-        uSelectedHandle = GLES20.glGetUniformLocation(programId, "uSelected")
-        uTimeHandle = GLES20.glGetUniformLocation(programId, "uTime")
-        uClipNormalHandle = GLES20.glGetUniformLocation(programId, "uClipNormal")
-        uClipOffsetHandle = GLES20.glGetUniformLocation(programId, "uClipOffset")
-        uClipActiveHandle = GLES20.glGetUniformLocation(programId, "uClipActive")
-        aPosHandle = GLES20.glGetAttribLocation(programId, "aPosition")
-        aNormalHandle = GLES20.glGetAttribLocation(programId, "aNormal")
+        if (programId != 0) {
+            uMvpHandle = GLES20.glGetUniformLocation(programId, "uMvpMatrix")
+            uModelHandle = GLES20.glGetUniformLocation(programId, "uModelMatrix")
+            uViewPosHandle = GLES20.glGetUniformLocation(programId, "uViewPos")
+            uBaseColorHandle = GLES20.glGetUniformLocation(programId, "uBaseColor")
+            uAlphaHandle = GLES20.glGetUniformLocation(programId, "uAlpha")
+            uShininessHandle = GLES20.glGetUniformLocation(programId, "uShininess")
+            uSpecStrengthHandle = GLES20.glGetUniformLocation(programId, "uSpecStrength")
+            uSelectedHandle = GLES20.glGetUniformLocation(programId, "uSelected")
+            uTimeHandle = GLES20.glGetUniformLocation(programId, "uTime")
+            uClipNormalHandle = GLES20.glGetUniformLocation(programId, "uClipNormal")
+            uClipOffsetHandle = GLES20.glGetUniformLocation(programId, "uClipOffset")
+            uClipActiveHandle = GLES20.glGetUniformLocation(programId, "uClipActive")
+            aPosHandle = GLES20.glGetAttribLocation(programId, "aPosition")
+            aNormalHandle = GLES20.glGetAttribLocation(programId, "aNormal")
+        }
 
         heartMeshes = HeartGeometryBuilder.buildHeartMeshes()
         bodyMeshes = BodyGeometryBuilder.buildBodyMeshes()
@@ -173,6 +180,7 @@ class AnatomyGlRenderer(
             shininess = 64f,
             specularStrength = 0.8f
         )
+        surfacesReady = programId != 0
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -196,6 +204,7 @@ class AnatomyGlRenderer(
             GLES20.glClearColor(0.92f, 0.945f, 0.975f, 1f)
         }
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
+        if (!surfacesReady || programId == 0) return
 
         val damp = (dt * 12f).coerceAtMost(1f)
         curYaw += (targetYaw - curYaw) * damp
@@ -359,6 +368,7 @@ class AnatomyGlRenderer(
     }
 
     private fun drawBloodFlowParticles(snap: RenderConfigSnapshot, vpMatrix: FloatArray) {
+        val pMesh = particleMesh ?: return
         val speed = snap.bpm / 75f
         for (path in flowPaths) {
             val pts = path.points
@@ -384,16 +394,16 @@ class AnatomyGlRenderer(
                 GLES20.glUniform1f(uSpecStrengthHandle, 0.9f)
                 GLES20.glUniform1f(uSelectedHandle, 0f)
 
-                particleMesh.vertexBuffer.position(0)
+                pMesh.vertexBuffer.position(0)
                 GLES20.glEnableVertexAttribArray(aPosHandle)
-                GLES20.glVertexAttribPointer(aPosHandle, 3, GLES20.GL_FLOAT, false, 24, particleMesh.vertexBuffer)
+                GLES20.glVertexAttribPointer(aPosHandle, 3, GLES20.GL_FLOAT, false, 24, pMesh.vertexBuffer)
 
-                particleMesh.vertexBuffer.position(3)
+                pMesh.vertexBuffer.position(3)
                 GLES20.glEnableVertexAttribArray(aNormalHandle)
-                GLES20.glVertexAttribPointer(aNormalHandle, 3, GLES20.GL_FLOAT, false, 24, particleMesh.vertexBuffer)
+                GLES20.glVertexAttribPointer(aNormalHandle, 3, GLES20.GL_FLOAT, false, 24, pMesh.vertexBuffer)
 
-                particleMesh.indexBuffer.position(0)
-                GLES20.glDrawElements(GLES20.GL_TRIANGLES, particleMesh.indexCount, GLES20.GL_UNSIGNED_SHORT, particleMesh.indexBuffer)
+                pMesh.indexBuffer.position(0)
+                GLES20.glDrawElements(GLES20.GL_TRIANGLES, pMesh.indexCount, GLES20.GL_UNSIGNED_SHORT, pMesh.indexBuffer)
             }
         }
     }
@@ -426,14 +436,19 @@ class AnatomyGlRenderer(
 
             val sx = (ndcX + 1f) * 0.5f * viewportWidth
             val sy = (1f - ndcY) * 0.5f * viewportHeight
+            if (!sx.isFinite() || !sy.isFinite() || !ndcZ.isFinite()) continue
             pins.add(ProjectedPin(s, sx, sy, ndcZ))
         }
-        onPinsProjected(pins)
+        mainHandler.post {
+            onPinsProjected(pins)
+        }
     }
 
     fun pickStructureAt(screenX: Float, screenY: Float): String? {
+        if (!surfacesReady || viewportWidth <= 0 || viewportHeight <= 0) return null
         val snap = config
         val parts = if (snap.sceneMode == AnatomySceneMode.HEART_3D) heartMeshes else bodyMeshes
+        if (parts.isEmpty()) return null
         val ndcX = (2f * screenX) / viewportWidth - 1f
         val ndcY = 1f - (2f * screenY) / viewportHeight
 
@@ -477,21 +492,48 @@ class AnatomyGlRenderer(
     private fun compileProgram(vSrc: String, fSrc: String): Int {
         val vs = compileShader(GLES20.GL_VERTEX_SHADER, vSrc)
         val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fSrc)
+        if (vs == 0 || fs == 0) {
+            if (vs != 0) GLES20.glDeleteShader(vs)
+            if (fs != 0) GLES20.glDeleteShader(fs)
+            return 0
+        }
         val prog = GLES20.glCreateProgram()
+        if (prog == 0) return 0
         GLES20.glAttachShader(prog, vs)
         GLES20.glAttachShader(prog, fs)
         GLES20.glLinkProgram(prog)
+        val linkStatus = IntArray(1)
+        GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, linkStatus, 0)
+        if (linkStatus[0] == 0) {
+            Log.e(GL_TAG, "Program link failed: ${GLES20.glGetProgramInfoLog(prog)}")
+            GLES20.glDeleteProgram(prog)
+            GLES20.glDeleteShader(vs)
+            GLES20.glDeleteShader(fs)
+            return 0
+        }
+        GLES20.glDeleteShader(vs)
+        GLES20.glDeleteShader(fs)
         return prog
     }
 
     private fun compileShader(type: Int, src: String): Int {
         val shader = GLES20.glCreateShader(type)
+        if (shader == 0) return 0
         GLES20.glShaderSource(shader, src)
         GLES20.glCompileShader(shader)
+        val compileStatus = IntArray(1)
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, compileStatus, 0)
+        if (compileStatus[0] == 0) {
+            Log.e(GL_TAG, "Shader compile failed (type=$type): ${GLES20.glGetShaderInfoLog(shader)}")
+            GLES20.glDeleteShader(shader)
+            return 0
+        }
         return shader
     }
 
     companion object {
+        private const val GL_TAG = "CorAtlasGL"
+
         private const val VERTEX_SHADER = """
             uniform mat4 uMvpMatrix;
             uniform mat4 uModelMatrix;
@@ -502,7 +544,12 @@ class AnatomyGlRenderer(
             void main() {
                 vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
                 vWorldPos = worldPos.xyz;
-                vNormal = normalize(mat3(uModelMatrix) * aNormal);
+                mat3 normalMat = mat3(
+                    uModelMatrix[0].xyz,
+                    uModelMatrix[1].xyz,
+                    uModelMatrix[2].xyz
+                );
+                vNormal = normalize(normalMat * aNormal);
                 gl_Position = uMvpMatrix * vec4(aPosition, 1.0);
             }
         """

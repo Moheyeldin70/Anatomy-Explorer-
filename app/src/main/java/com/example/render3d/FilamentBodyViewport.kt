@@ -49,8 +49,28 @@ fun FilamentBodyViewport(
     val context = LocalContext.current
     var isLoadingAssets by remember { mutableStateOf(true) }
 
-    val controller = remember {
-        FilamentSceneController(onNodePicked = onNodePicked)
+    val controllerResult = remember {
+        runCatching { FilamentSceneController(onNodePicked = onNodePicked) }
+    }
+    val controller = controllerResult.getOrNull()
+    if (controller == null) {
+        val errorMsg = controllerResult.exceptionOrNull()?.message ?: "OpenGL ES 3.0 / Filament unavailable on this device."
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ComposeSurface(
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+                tonalElevation = 6.dp,
+                modifier = Modifier.padding(24.dp)
+            ) {
+                Text(
+                    text = "3D Body PBR Viewer could not start here.\n$errorMsg",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(20.dp)
+                )
+            }
+        }
+        return
     }
 
     LaunchedEffect(config.darkTheme) {

@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.app.Activity
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiAnatomyAssistant
@@ -45,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -225,64 +227,70 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         viewModelScope.launch {
-            AnatomyCatalog.loadManifestIndex(appContext)
-            updateManifestSearch(_uiState.value.searchQuery, _uiState.value.atlasSystemFilter)
+            runCatching {
+                AnatomyCatalog.loadManifestIndex(appContext)
+                updateManifestSearch(_uiState.value.searchQuery, _uiState.value.atlasSystemFilter)
+            }.onFailure { Log.w("CorAtlasVM", "Manifest load failed", it) }
         }
         viewModelScope.launch {
-            prefsRepo.preferencesFlow.collect { prefs ->
-                _uiState.update {
-                    it.copy(
-                        language = prefs.language,
-                        darkTheme = prefs.darkTheme,
-                        showLabels = prefs.showLabels,
-                        renderQuality = prefs.renderQuality
-                    )
+            prefsRepo.preferencesFlow
+                .catch { Log.w("CorAtlasVM", "Preferences flow error", it) }
+                .collect { prefs ->
+                    _uiState.update {
+                        it.copy(
+                            language = prefs.language,
+                            darkTheme = prefs.darkTheme,
+                            showLabels = prefs.showLabels,
+                            renderQuality = prefs.renderQuality
+                        )
+                    }
                 }
-            }
         }
         viewModelScope.launch {
-            dao.observeBookmarks().collect { list ->
-                _uiState.update { it.copy(bookmarks = list) }
-            }
+            dao.observeBookmarks()
+                .catch { Log.w("CorAtlasVM", "Bookmarks flow error", it) }
+                .collect { list -> _uiState.update { it.copy(bookmarks = list) } }
         }
         viewModelScope.launch {
-            dao.observeRecentlyViewed().collect { list ->
-                _uiState.update { it.copy(recentlyViewed = list) }
-            }
+            dao.observeRecentlyViewed()
+                .catch { Log.w("CorAtlasVM", "RecentlyViewed flow error", it) }
+                .collect { list -> _uiState.update { it.copy(recentlyViewed = list) } }
         }
         viewModelScope.launch {
-            dao.observeLearningProgress().collect { list ->
-                _uiState.update { it.copy(learningProgress = list) }
-            }
+            dao.observeLearningProgress()
+                .catch { Log.w("CorAtlasVM", "LearningProgress flow error", it) }
+                .collect { list -> _uiState.update { it.copy(learningProgress = list) } }
         }
         viewModelScope.launch {
-            dao.observeQuizStats().collect { list ->
-                _uiState.update { it.copy(quizStats = list) }
-            }
+            dao.observeQuizStats()
+                .catch { Log.w("CorAtlasVM", "QuizStats flow error", it) }
+                .collect { list -> _uiState.update { it.copy(quizStats = list) } }
         }
         viewModelScope.launch {
-            dao.observeCachedPacks().collect { list ->
-                _uiState.update { it.copy(cachedPacks = list) }
-            }
+            dao.observeCachedPacks()
+                .catch { Log.w("CorAtlasVM", "CachedPacks flow error", it) }
+                .collect { list -> _uiState.update { it.copy(cachedPacks = list) } }
         }
         viewModelScope.launch {
-            dao.observeStudyNotes().collect { list ->
-                _uiState.update { it.copy(studyNotes = list) }
-            }
+            dao.observeStudyNotes()
+                .catch { Log.w("CorAtlasVM", "StudyNotes flow error", it) }
+                .collect { list -> _uiState.update { it.copy(studyNotes = list) } }
         }
         viewModelScope.launch {
-            dao.observeCustomCollections().collect { list ->
-                _uiState.update { it.copy(customCollections = list) }
-            }
+            dao.observeCustomCollections()
+                .catch { Log.w("CorAtlasVM", "CustomCollections flow error", it) }
+                .collect { list -> _uiState.update { it.copy(customCollections = list) } }
         }
         viewModelScope.launch {
-            authRepo.authStateFlow.collect { user ->
-                _uiState.update { it.copy(currentUser = user) }
-                cloudBookmarksJob?.cancel()
-                if (user != null) {
-                    syncProfileAndListen(user)
+            authRepo.authStateFlow
+                .catch { Log.w("CorAtlasVM", "Auth flow error", it) }
+                .collect { user ->
+                    _uiState.update { it.copy(currentUser = user) }
+                    cloudBookmarksJob?.cancel()
+                    if (user != null) {
+                        syncProfileAndListen(user)
+                    }
                 }
-            }
         }
     }
 

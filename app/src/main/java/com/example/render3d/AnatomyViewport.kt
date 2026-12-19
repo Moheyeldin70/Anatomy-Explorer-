@@ -1,6 +1,7 @@
 package com.example.render3d
 
 import android.opengl.GLSurfaceView
+import android.util.Log
 import android.view.MotionEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -36,13 +37,68 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.assets.ModelPackManager
 import com.example.model.AnatomySceneMode
 import com.example.model.AnatomyStructure
 import com.example.model.AppLanguage
 import com.example.model.CameraPreset
+import javax.microedition.khronos.egl.EGL10
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.egl.EGLDisplay
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+private const val VIEWPORT_TAG = "CorAtlasViewport"
+
+private class SafeEglConfigChooser : GLSurfaceView.EGLConfigChooser {
+    override fun chooseConfig(egl: EGL10, display: EGLDisplay): EGLConfig {
+        val candidates = listOf(
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_ALPHA_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 8,
+                EGL10.EGL_GREEN_SIZE, 8,
+                EGL10.EGL_BLUE_SIZE, 8,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_RED_SIZE, 5,
+                EGL10.EGL_GREEN_SIZE, 6,
+                EGL10.EGL_BLUE_SIZE, 5,
+                EGL10.EGL_DEPTH_SIZE, 16,
+                EGL10.EGL_NONE
+            ),
+            intArrayOf(
+                EGL10.EGL_RENDERABLE_TYPE, 4,
+                EGL10.EGL_NONE
+            )
+        )
+        val numConfig = IntArray(1)
+        val configs = arrayOfNulls<EGLConfig>(1)
+        for (spec in candidates) {
+            if (egl.eglChooseConfig(display, spec, configs, 1, numConfig) &&
+                numConfig[0] > 0 && configs[0] != null
+            ) {
+                return configs[0]!!
+            }
+        }
+        Log.e(VIEWPORT_TAG, "No matching EGLConfig found for OpenGL ES 2.0")
+        throw IllegalArgumentException("No EGLConfig matched for OpenGL ES 2.0")
+    }
+}
 
 @Composable
 fun AnatomyViewport(
@@ -98,10 +154,21 @@ fun AnatomyViewport(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
     var glSurfaceRef by remember { mutableStateOf<GLSurfaceView?>(null) }
-    DisposableEffect(Unit) {
+    DisposableEffect(lifecycleOwner, glSurfaceRef) {
+        val surface = glSurfaceRef
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> runCatching { surface?.onResume() }
+                Lifecycle.Event.ON_PAUSE -> runCatching { surface?.onPause() }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            glSurfaceRef?.onPause()
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            runCatching { surface?.onPause() }
         }
     }
 
@@ -122,7 +189,7 @@ fun AnatomyViewport(
 
                 GLSurfaceView(ctx).apply {
                     setEGLContextClientVersion(2)
-                    setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+                    setEGLConfigChooser(SafeEglConfigChooser())
                     setRenderer(renderer)
                     renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
 
@@ -234,7 +301,7 @@ private fun PinOverlayLayer(
     onPinClick: (AnatomyStructure) -> Unit
 ) {
     val density = LocalDensity.current
-    val visiblePins = remember(pins, selectedId, sceneMode) {
+    val visiblePins = remember(pins, selectedId, sceneMode, density) {
         val sorted = pins.sortedWith(
             compareByDescending<ProjectedPin> { it.structure.id == selectedId }
                 .thenBy { it.depth }
@@ -281,9 +348,11 @@ private fun PinOverlayLayer(
                 Column(
                     modifier = Modifier
                         .offset {
+                            val sx = pin.screenX.takeIf { it.isFinite() } ?: 0f
+                            val sy = pin.screenY.takeIf { it.isFinite() } ?: 0f
                             IntOffset(
-                                x = (pin.screenX - 48f).roundToInt(),
-                                y = (pin.screenY - 22f).roundToInt()
+                                x = (sx - 48f).roundToInt(),
+                                y = (sy - 22f).roundToInt()
                             )
                         }
                         .clip(RoundedCornerShape(10.dp))

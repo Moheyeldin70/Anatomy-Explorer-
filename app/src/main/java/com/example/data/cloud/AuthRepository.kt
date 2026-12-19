@@ -44,15 +44,37 @@ class AuthRepository(private val context: Context) {
     private val credentialManager: CredentialManager by lazy { CredentialManager.create(context) }
 
     val authStateFlow: Flow<FirebaseUser?> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            trySend(firebaseAuth.currentUser)
+        val firebaseAuth = try {
+            auth
+        } catch (e: Exception) {
+            Log.w(AUTH_TAG, "FirebaseAuth unavailable: ${e.message}")
+            trySend(null)
+            close()
+            return@callbackFlow
         }
-        auth.addAuthStateListener(listener)
-        trySend(auth.currentUser)
-        awaitClose { auth.removeAuthStateListener(listener) }
+        val listener = FirebaseAuth.AuthStateListener { instance ->
+            trySend(instance.currentUser)
+        }
+        try {
+            firebaseAuth.addAuthStateListener(listener)
+            trySend(firebaseAuth.currentUser)
+        } catch (e: Exception) {
+            Log.w(AUTH_TAG, "Failed registering AuthStateListener: ${e.message}")
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        awaitClose {
+            runCatching { firebaseAuth.removeAuthStateListener(listener) }
+        }
     }
 
-    fun currentUser(): FirebaseUser? = auth.currentUser
+    fun currentUser(): FirebaseUser? = try {
+        auth.currentUser
+    } catch (e: Exception) {
+        Log.w(AUTH_TAG, "FirebaseAuth currentUser unavailable: ${e.message}")
+        null
+    }
 
     private fun resolveWebClientId(): String {
         val id = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
