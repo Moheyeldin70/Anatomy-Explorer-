@@ -26,9 +26,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Grain
 import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.Language
@@ -39,6 +45,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Woman
 import androidx.compose.material3.FilterChip
@@ -114,10 +121,37 @@ fun ExploreScreen(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Fullscreen exit floating button (always accessible in immersive mode)
+        if (state.fullscreen3d) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(14.dp)
+            ) {
+                IconButton(
+                    onClick = { viewModel.toggleFullscreen3d() },
+                    modifier = Modifier.testTag("exit_fullscreen_button")
+                ) {
+                    Icon(Icons.Default.FullscreenExit, contentDescription = "Exit full screen")
+                }
+            }
+        }
+
         // 2. Top Floating HUD
-        Column(
+        AnimatedVisibility(
+            visible = !state.fullscreen3d,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .fillMaxWidth()
+        ) {
+        Column(
+            modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -173,31 +207,50 @@ fun ExploreScreen(
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-                    tonalElevation = 6.dp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { viewModel.openSettings(true) }
-                        .testTag("settings_button")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                        tonalElevation = 6.dp
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = strings.settingsTitle,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = state.resolvedLanguage.code.uppercase(),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                        IconButton(
+                            onClick = { viewModel.toggleFullscreen3d() },
+                            modifier = Modifier.testTag("fullscreen_toggle_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Fullscreen,
+                                contentDescription = "Full screen 3D",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                        tonalElevation = 6.dp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { viewModel.openSettings(true) }
+                            .testTag("settings_button")
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = strings.settingsTitle,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = state.resolvedLanguage.code.uppercase(),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -355,16 +408,90 @@ fun ExploreScreen(
                 }
             }
         }
+        }
 
         // 3. Bottom Controls & Inspector Card
+        AnimatedVisibility(
+            visible = !state.fullscreen3d,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Active Guided Anatomical Tour Banner
+            state.activeTour?.let { tour ->
+                val stop = tour.stops.getOrNull(state.activeTourStopIndex)
+                if (stop != null) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
+                        modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("active_tour_banner")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "${tour.title} • ${state.activeTourStopIndex + 1}/${tour.stops.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Row {
+                                    IconButton(
+                                        onClick = {
+                                            com.example.data.AnatomyCatalog.findById(stop.structureId)?.let {
+                                                viewModel.speakStructure(it)
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("tour_speak_button")
+                                    ) {
+                                        Icon(Icons.Default.VolumeUp, contentDescription = "Narrate stop", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                    IconButton(onClick = { viewModel.prevTourStop() }, enabled = state.activeTourStopIndex > 0) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Previous stop")
+                                    }
+                                    IconButton(onClick = { viewModel.nextTourStop() }, enabled = state.activeTourStopIndex < tour.stops.lastIndex) {
+                                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Next stop")
+                                    }
+                                    IconButton(onClick = { viewModel.endTour() }) {
+                                        Icon(Icons.Default.Close, contentDescription = "End tour")
+                                    }
+                                }
+                            }
+                            Text(stop.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(stop.narration, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+
+            // Hidden structures quick-restore chip
+            if (state.hiddenStructureIds.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable { viewModel.unhideAllStructures() }
+                ) {
+                    Text(
+                        text = "${state.hiddenStructureIds.size} hidden • Tap to restore all",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
             // Optional Dissection Layer Slider (Skin -> Deep Viscera)
             AnimatedVisibility(visible = showDissectSlider) {
                 Surface(
@@ -463,8 +590,13 @@ fun ExploreScreen(
                         resolvedLanguage = state.resolvedLanguage,
                         isIsolated = state.isolateSelected,
                         isBookmarked = structure.id in state.bookmarkedIds,
+                        savedNote = state.noteFor(structure.id),
                         onToggleIsolate = { viewModel.toggleIsolate() },
                         onToggleBookmark = { viewModel.toggleBookmark(structure.id) },
+                        onSpeak = { viewModel.speakStructure(structure) },
+                        onHide = { viewModel.toggleHideStructure(structure.id) },
+                        onCompare = { viewModel.openCompare(true) },
+                        onSaveNote = { text -> viewModel.saveStudyNote(structure.id, text) },
                         onAskAi = {
                             viewModel.askAi(
                                 "Explain ${structure.name.english} (${structure.name.latin}) including function and clinical relevance."
@@ -584,6 +716,13 @@ fun ExploreScreen(
                         )
                     }
                     ToolDockButton(
+                        icon = Icons.Default.CompareArrows,
+                        label = "Compare",
+                        active = state.showCompareSheet,
+                        onClick = { viewModel.openCompare(true) },
+                        testTag = "tool_compare"
+                    )
+                    ToolDockButton(
                         icon = Icons.Default.Refresh,
                         label = strings.resetCamera,
                         active = false,
@@ -592,6 +731,7 @@ fun ExploreScreen(
                     )
                 }
             }
+        }
         }
     }
 
@@ -602,6 +742,14 @@ fun ExploreScreen(
             onSelectSim = { viewModel.setActiveSimulation(it) },
             onBpmChanged = { viewModel.setBpm(it) },
             onDismiss = { viewModel.openSimulations(false) }
+        )
+    }
+
+    if (state.showCompareSheet) {
+        CompareSheet(
+            state = state,
+            viewModel = viewModel,
+            onDismiss = { viewModel.openCompare(false) }
         )
     }
 }

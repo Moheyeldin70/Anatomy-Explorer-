@@ -5,8 +5,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.AiAnatomyAssistant
+import com.example.ai.AiComplexityLevel
 import com.example.ai.AiQuickAction
+import com.example.audio.AnatomySpeechHelper
 import com.example.data.AnatomyCatalog
+import com.example.data.AnatomicalTour
 import com.example.data.GlbManifestNodeEntry
 import com.example.data.PreferencesRepository
 import com.example.data.assets.GlbPackSpec
@@ -18,9 +21,11 @@ import com.example.data.cloud.SignInResult
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.CachedPackEntity
 import com.example.data.local.CorAtlasDatabase
+import com.example.data.local.CustomCollectionEntity
 import com.example.data.local.LearningProgressEntity
 import com.example.data.local.QuizStatEntity
 import com.example.data.local.RecentlyViewedEntity
+import com.example.data.local.StudyNoteEntity
 import com.example.model.AnatomyRegion
 import com.example.model.AnatomySceneMode
 import com.example.model.AnatomyStructure
@@ -47,12 +52,14 @@ import java.util.UUID
 enum class MainTab {
     EXPLORE,
     ATLAS,
+    LAB,
     LEARN,
     AI_TUTOR
 }
 
 enum class QuizMode(val id: String, val label: String) {
     MCQ("mcq", "Multiple Choice"),
+    ADAPTIVE("adaptive", "Adaptive"),
     IDENTIFICATION_3D("identification_3d", "3D Identification"),
     TIMED("timed", "Timed Challenge"),
     REVISION("revision", "Revision Mode")
@@ -107,7 +114,14 @@ data class AnatomyUiState(
     val focusTarget: AnatomyStructure? = null,
     val showSettingsSheet: Boolean = false,
     val showSimulationsSheet: Boolean = false,
+    val showCompareSheet: Boolean = false,
+    val compareStructureBId: String? = "heart_rv",
     val activeSimulation: PhysiologySimType = PhysiologySimType.CARDIAC_CYCLE,
+    val fullscreen3d: Boolean = false,
+    val hiddenStructureIds: Set<String> = emptySet(),
+    // Guided Anatomical Tour
+    val activeTour: AnatomicalTour? = null,
+    val activeTourStopIndex: Int = 0,
     // Atlas search & filters
     val searchQuery: String = "",
     val atlasCategoryFilter: StructureCategory? = null,
@@ -119,6 +133,8 @@ data class AnatomyUiState(
     val recentlyViewed: List<RecentlyViewedEntity> = emptyList(),
     val learningProgress: List<LearningProgressEntity> = emptyList(),
     val quizStats: List<QuizStatEntity> = emptyList(),
+    val studyNotes: List<StudyNoteEntity> = emptyList(),
+    val customCollections: List<CustomCollectionEntity> = emptyList(),
     val cachedPacks: List<CachedPackEntity> = emptyList(),
     val downloadingPackIds: Set<String> = emptySet(),
     val packError: String? = null,
@@ -135,7 +151,8 @@ data class AnatomyUiState(
     val currentUser: FirebaseUser? = null,
     val authStatusMessage: String? = null,
     val isSigningIn: Boolean = false,
-    // AI Tutor
+    // AI Tutor 2.0
+    val aiComplexity: AiComplexityLevel = AiComplexityLevel.INTERMEDIATE,
     val aiMessages: List<AiChatMessage> = emptyList(),
     val aiState: AiChatUiState = AiChatUiState.Idle
 ) {
@@ -146,11 +163,23 @@ data class AnatomyUiState(
         get() = AnatomyCatalog.findById(selectedStructureId)
             ?: temporaryStructure?.takeIf { it.id == selectedStructureId }
 
+    val compareStructureB: AnatomyStructure?
+        get() = AnatomyCatalog.findById(compareStructureBId)
+
     val bookmarkedIds: Set<String>
         get() = bookmarks.map { it.structureId }.toSet()
 
     val downloadedPackIds: Set<String>
         get() = cachedPacks.map { it.packId }.toSet()
+
+    val dueForReviewCount: Int
+        get() {
+            val now = System.currentTimeMillis()
+            return learningProgress.count { it.nextReviewAt in 1..now || it.masteryLevel < 50 }
+        }
+
+    fun noteFor(structureId: String): String =
+        studyNotes.firstOrNull { it.structureId == structureId }?.content.orEmpty()
 
     fun toRenderSnapshot(): RenderConfigSnapshot = RenderConfigSnapshot(
         sceneMode = sceneMode,
@@ -169,7 +198,8 @@ data class AnatomyUiState(
         bpm = bpm,
         darkTheme = darkTheme,
         showPins = showLabels,
-        quality = renderQuality
+        quality = renderQuality,
+        hiddenStructureIds = hiddenStructureIds
     )
 }
 
@@ -182,6 +212,7 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
     private val authRepo = AuthRepository(appContext)
     private val firestoreRepo = FirestoreRepository(appContext)
     private val aiAssistant = AiAnatomyAssistant()
+    private val speechHelper = AnatomySpeechHelper(appContext)
 
     private val _uiState = MutableStateFlow(
         AnatomyUiState(quizQuestion = createQuizQuestion(excludeId = null, mode = QuizMode.MCQ))
@@ -232,6 +263,16 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             dao.observeCachedPacks().collect { list ->
                 _uiState.update { it.copy(cachedPacks = list) }
+            }
+        }
+        viewModelScope.launch {
+            dao.observeStudyNotes().collect { list ->
+                _uiState.update { it.copy(studyNotes = list) }
+            }
+        }
+        viewModelScope.launch {
+            dao.observeCustomCollections().collect { list ->
+                _uiState.update { it.copy(customCollections = list) }
             }
         }
         viewModelScope.launch {
@@ -432,18 +473,159 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
     fun recordLessonMastery(itemId: String, itemType: String, deltaMastery: Int) {
         val current = _uiState.value.learningProgress.firstOrNull { it.itemId == itemId }
         val nextMastery = ((current?.masteryLevel ?: 0) + deltaMastery).coerceIn(0, 100)
+        val prevInterval = current?.intervalDays ?: 1
+        val nextInterval = when {
+            deltaMastery <= 0 -> 1
+            nextMastery >= 85 -> (prevInterval * 2).coerceAtMost(30)
+            nextMastery >= 60 -> (prevInterval + 2).coerceAtMost(14)
+            else -> 1
+        }
+        val now = System.currentTimeMillis()
         val entry = LearningProgressEntity(
             itemId = itemId,
             itemType = itemType,
             masteryLevel = nextMastery,
             reviewCount = (current?.reviewCount ?: 0) + 1,
-            lastReviewedAt = System.currentTimeMillis()
+            lastReviewedAt = now,
+            intervalDays = nextInterval,
+            nextReviewAt = now + nextInterval * 86_400_000L
         )
         val user = _uiState.value.currentUser
         viewModelScope.launch {
             dao.upsertLearningProgress(entry)
             if (user != null) runCatching { firestoreRepo.upsertLearningProgress(user.uid, entry) }
         }
+    }
+
+    // ================= HIDDEN STRUCTURES, FULLSCREEN, COMPARE, TOURS, NOTES, TTS =================
+    fun toggleHideStructure(structureId: String) {
+        _uiState.update { state ->
+            val next = if (structureId in state.hiddenStructureIds) {
+                state.hiddenStructureIds - structureId
+            } else {
+                state.hiddenStructureIds + structureId
+            }
+            state.copy(hiddenStructureIds = next)
+        }
+    }
+
+    fun unhideAllStructures() {
+        _uiState.update { it.copy(hiddenStructureIds = emptySet()) }
+    }
+
+    fun toggleFullscreen3d() {
+        _uiState.update { it.copy(fullscreen3d = !it.fullscreen3d) }
+    }
+
+    fun openCompare(open: Boolean) {
+        _uiState.update { it.copy(showCompareSheet = open) }
+    }
+
+    fun setCompareStructureB(id: String?) {
+        _uiState.update { it.copy(compareStructureBId = id) }
+    }
+
+    fun startTour(tour: AnatomicalTour) {
+        val stop = tour.stops.firstOrNull() ?: return
+        _uiState.update { it.copy(activeTour = tour, activeTourStopIndex = 0, dissectionDepth = stop.recommendedDissectionDepth) }
+        AnatomyCatalog.findById(stop.structureId)?.let { inspectStructureIn3d(it) }
+    }
+
+    fun nextTourStop() {
+        val tour = _uiState.value.activeTour ?: return
+        val next = (_uiState.value.activeTourStopIndex + 1).coerceAtMost(tour.stops.lastIndex)
+        val stop = tour.stops[next]
+        _uiState.update { it.copy(activeTourStopIndex = next, dissectionDepth = stop.recommendedDissectionDepth) }
+        AnatomyCatalog.findById(stop.structureId)?.let { inspectStructureIn3d(it) }
+    }
+
+    fun prevTourStop() {
+        val tour = _uiState.value.activeTour ?: return
+        val prev = (_uiState.value.activeTourStopIndex - 1).coerceAtLeast(0)
+        val stop = tour.stops[prev]
+        _uiState.update { it.copy(activeTourStopIndex = prev, dissectionDepth = stop.recommendedDissectionDepth) }
+        AnatomyCatalog.findById(stop.structureId)?.let { inspectStructureIn3d(it) }
+    }
+
+    fun endTour() {
+        _uiState.update { it.copy(activeTour = null, activeTourStopIndex = 0) }
+    }
+
+    fun saveStudyNote(structureId: String, content: String) {
+        viewModelScope.launch {
+            if (content.isBlank()) {
+                dao.deleteStudyNote(structureId)
+            } else {
+                dao.upsertStudyNote(StudyNoteEntity(structureId, content.trim(), System.currentTimeMillis()))
+            }
+        }
+    }
+
+    fun exportAllNotesText(): String {
+        val st = _uiState.value
+        return buildString {
+            appendLine("CorAtlas 3D — Study Notes")
+            appendLine("=========================")
+            st.studyNotes.forEach { note ->
+                val name = AnatomyCatalog.findById(note.structureId)?.let {
+                    "${it.name.english} (${it.name.latin})"
+                } ?: note.structureId
+                appendLine()
+                appendLine("• $name")
+                appendLine("  ${note.content}")
+            }
+        }
+    }
+
+    fun createCollection(name: String, description: String = "", firstStructureId: String? = null) {
+        if (name.isBlank()) return
+        val col = CustomCollectionEntity(
+            id = "col_${System.currentTimeMillis()}",
+            name = name.trim(),
+            description = description.trim(),
+            structureIdsCsv = firstStructureId.orEmpty(),
+            createdAt = System.currentTimeMillis()
+        )
+        viewModelScope.launch { dao.upsertCollection(col) }
+    }
+
+    fun toggleInCollection(collectionId: String, structureId: String) {
+        val col = _uiState.value.customCollections.firstOrNull { it.id == collectionId } ?: return
+        val set = col.structureIds.toMutableSet()
+        if (!set.add(structureId)) set.remove(structureId)
+        viewModelScope.launch {
+            dao.upsertCollection(col.copy(structureIdsCsv = set.joinToString(",")))
+        }
+    }
+
+    fun deleteCollection(collectionId: String) {
+        viewModelScope.launch { dao.deleteCollection(collectionId) }
+    }
+
+    fun speakStructure(structure: AnatomyStructure, useLocalized: Boolean = false) {
+        if (useLocalized && _uiState.value.resolvedLanguage != AppLanguage.ENGLISH) {
+            speechHelper.speak(structure.name.localName(_uiState.value.resolvedLanguage), _uiState.value.resolvedLanguage)
+        } else {
+            speechHelper.speakEnglishAndLatin(structure.name.english, structure.name.latin)
+        }
+    }
+
+    fun setAiComplexity(level: AiComplexityLevel) {
+        _uiState.update { it.copy(aiComplexity = level) }
+    }
+
+    fun askAiCompare(primary: AnatomyStructure, secondary: AnatomyStructure) {
+        _uiState.update { it.copy(selectedStructureId = primary.id, compareStructureBId = secondary.id, showCompareSheet = false) }
+        askAi(
+            prompt = "Compare ${primary.name.english} and ${secondary.name.english} side by side.",
+            quickAction = AiQuickAction.COMPARE_STRUCTURE,
+            secondaryStructure = secondary
+        )
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        speechHelper.shutdown()
     }
 
     fun toggleSystem(system: BodySystem) {
@@ -697,6 +879,14 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
                 val bookmarked = _uiState.value.bookmarkedIds
                 AnatomyCatalog.allStructures.filter { it.id in bookmarked }.ifEmpty { AnatomyCatalog.allStructures }
             }
+            QuizMode.ADAPTIVE -> {
+                val masteryMap = _uiState.value.learningProgress.associateBy { it.itemId }
+                val weak = AnatomyCatalog.allStructures.filter { st ->
+                    val prog = masteryMap[st.id]
+                    prog == null || prog.masteryLevel < 70 || (prog.nextReviewAt in 1..System.currentTimeMillis())
+                }
+                weak.ifEmpty { AnatomyCatalog.allStructures }
+            }
             else -> AnatomyCatalog.allStructures
         }
         val candidates = pool.filter { it.id != excludeId }.ifEmpty { pool }
@@ -712,13 +902,18 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    // ================= GEMINI AI ANATOMY ASSISTANT =================
-    fun askAi(prompt: String, quickAction: AiQuickAction? = null) {
+    // ================= GEMINI AI ANATOMY ASSISTANT 2.0 =================
+    fun askAi(
+        prompt: String,
+        quickAction: AiQuickAction? = null,
+        secondaryStructure: AnatomyStructure? = null
+    ) {
         val activeStructure = _uiState.value.selectedStructure
         val lang = _uiState.value.resolvedLanguage
+        val complexity = _uiState.value.aiComplexity
         val displayPrompt = when {
             prompt.isNotBlank() -> prompt.trim()
-            quickAction != null -> quickAction.name.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+            quickAction != null -> quickAction.label
             else -> return
         }
 
@@ -742,7 +937,9 @@ class AnatomyViewModel(application: Application) : AndroidViewModel(application)
                 aiAssistant.streamAnatomyAnswer(
                     prompt = prompt,
                     selectedStructure = activeStructure,
+                    secondaryStructure = secondaryStructure,
                     language = lang,
+                    complexity = complexity,
                     quickAction = quickAction
                 ).collect { chunk ->
                     acc.append(chunk)

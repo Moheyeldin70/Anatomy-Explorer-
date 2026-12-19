@@ -42,7 +42,8 @@ data class RenderConfigSnapshot(
     val bpm: Int = 72,
     val darkTheme: Boolean = true,
     val showPins: Boolean = true,
-    val quality: RenderQuality = RenderQuality.BALANCED
+    val quality: RenderQuality = RenderQuality.BALANCED,
+    val hiddenStructureIds: Set<String> = emptySet()
 )
 
 class AnatomyGlRenderer(
@@ -287,6 +288,7 @@ class AnatomyGlRenderer(
     }
 
     private fun computePartAlpha(part: MeshPart, snap: RenderConfigSnapshot): Float {
+        if (part.structureId in snap.hiddenStructureIds) return 0f
         val isSelected = snap.selectedId == part.structureId
         if (isSelected) return 1f
         if (snap.isolateSelected && snap.selectedId != null) return 0.09f

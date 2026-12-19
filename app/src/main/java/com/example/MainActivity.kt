@@ -14,10 +14,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Biotech
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Biotech
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.ViewInAr
@@ -45,6 +47,7 @@ import com.example.i18n.AppLocalization
 import com.example.ui.AiTutorScreen
 import com.example.ui.AtlasScreen
 import com.example.ui.ExploreScreen
+import com.example.ui.LabScreen
 import com.example.ui.QuizScreen
 import com.example.ui.SettingsSheet
 import com.example.ui.theme.CorAtlasTheme
@@ -159,6 +162,11 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
                                     strings = strings,
                                     viewModel = viewModel
                                 )
+                                MainTab.LAB -> LabScreen(
+                                    state = state,
+                                    strings = strings,
+                                    viewModel = viewModel
+                                )
                                 MainTab.LEARN -> QuizScreen(
                                     state = state,
                                     strings = strings,
@@ -190,6 +198,7 @@ fun CorAtlasApp(viewModel: AnatomyViewModel) {
 private fun tabMeta(tab: MainTab, strings: com.example.i18n.UiStrings) = when (tab) {
     MainTab.EXPLORE -> Triple(strings.tabExplore, Icons.Filled.ViewInAr, Icons.Outlined.ViewInAr)
     MainTab.ATLAS -> Triple(strings.tabAtlas, Icons.Filled.MenuBook, Icons.Outlined.MenuBook)
+    MainTab.LAB -> Triple(strings.tabLab, Icons.Filled.Biotech, Icons.Outlined.Biotech)
     MainTab.LEARN -> Triple(strings.tabQuiz, Icons.Filled.School, Icons.Outlined.School)
     MainTab.AI_TUTOR -> Triple(strings.tabAiTutor, Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome)
 }

@@ -43,4 +43,22 @@ interface AnatomyDao {
 
     @Query("DELETE FROM cached_packs WHERE packId = :packId")
     suspend fun deleteCachedPack(packId: String)
+
+    @Query("SELECT * FROM study_notes ORDER BY updatedAt DESC")
+    fun observeStudyNotes(): Flow<List<StudyNoteEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStudyNote(note: StudyNoteEntity)
+
+    @Query("DELETE FROM study_notes WHERE structureId = :structureId")
+    suspend fun deleteStudyNote(structureId: String)
+
+    @Query("SELECT * FROM custom_collections ORDER BY createdAt DESC")
+    fun observeCustomCollections(): Flow<List<CustomCollectionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCollection(collection: CustomCollectionEntity)
+
+    @Query("DELETE FROM custom_collections WHERE id = :id")
+    suspend fun deleteCollection(id: String)
 }

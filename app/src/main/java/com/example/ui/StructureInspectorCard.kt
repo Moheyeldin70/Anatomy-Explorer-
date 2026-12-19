@@ -27,9 +27,13 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.NoteAlt
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -41,6 +45,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,14 +76,21 @@ fun StructureInspectorCard(
     resolvedLanguage: AppLanguage,
     isIsolated: Boolean,
     isBookmarked: Boolean,
+    savedNote: String = "",
     onToggleIsolate: () -> Unit,
     onToggleBookmark: () -> Unit,
+    onSpeak: () -> Unit = {},
+    onHide: () -> Unit = {},
+    onCompare: () -> Unit = {},
+    onSaveNote: (String) -> Unit = {},
     onAskAi: () -> Unit,
     onFocusCamera: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember(structure.id) { mutableStateOf(false) }
+    var showNoteEditor by remember(structure.id) { mutableStateOf(false) }
+    var noteDraft by remember(structure.id, savedNote) { mutableStateOf(savedNote) }
 
     ElevatedCard(
         modifier = modifier
@@ -124,10 +136,18 @@ fun StructureInspectorCard(
                 FidelityBadge(structure.fidelityTier)
                 Spacer(modifier = Modifier.weight(1f))
                 IconButton(
+                    onClick = onSpeak,
+                    modifier = Modifier.testTag("inspector_speak_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VolumeUp,
+                        contentDescription = "Pronounce name",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+                IconButton(
                     onClick = onToggleBookmark,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("inspector_bookmark_button")
+                    modifier = Modifier.testTag("inspector_bookmark_button")
                 ) {
                     Icon(
                         imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -137,9 +157,7 @@ fun StructureInspectorCard(
                 }
                 IconButton(
                     onClick = { expanded = !expanded },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("inspector_expand_button")
+                    modifier = Modifier.testTag("inspector_expand_button")
                 ) {
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
@@ -148,9 +166,7 @@ fun StructureInspectorCard(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("inspector_close_button")
+                    modifier = Modifier.testTag("inspector_close_button")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -284,6 +300,32 @@ fun StructureInspectorCard(
                 }
             }
 
+            AnimatedVisibility(visible = showNoteEditor) {
+                Column(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = noteDraft,
+                        onValueChange = { noteDraft = it },
+                        label = { Text("Personal study note (offline)") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("inspector_note_input")
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            onSaveNote(noteDraft)
+                            showNoteEditor = false
+                        },
+                        modifier = Modifier.align(Alignment.End).testTag("inspector_note_save_button")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Note")
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -329,6 +371,29 @@ fun StructureInspectorCard(
                         )
                     },
                     modifier = Modifier.testTag("focus_camera_button")
+                )
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp)
+            ) {
+                AssistChip(
+                    onClick = onCompare,
+                    label = { Text("Compare", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.CompareArrows, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("inspector_compare_button")
+                )
+                AssistChip(
+                    onClick = { showNoteEditor = !showNoteEditor },
+                    label = { Text(if (savedNote.isNotBlank()) "Note ✓" else "Note", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Default.NoteAlt, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("inspector_note_toggle_button")
+                )
+                AssistChip(
+                    onClick = onHide,
+                    label = { Text("Hide", maxLines = 1) },
+                    leadingIcon = { Icon(Icons.Outlined.VisibilityOff, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    modifier = Modifier.testTag("inspector_hide_button")
                 )
             }
         }

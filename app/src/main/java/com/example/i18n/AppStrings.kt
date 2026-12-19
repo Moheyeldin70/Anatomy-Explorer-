@@ -9,6 +9,7 @@ data class UiStrings(
     val appTitle: String,
     val tabExplore: String,
     val tabAtlas: String,
+    val tabLab: String = "Lab",
     val tabQuiz: String,
     val tabAiTutor: String,
     val modeHeart3d: String,
@@ -224,6 +225,7 @@ object AppLocalization {
         appTitle = "أطلس القلب والتشريح",
         tabExplore = "الاستوديو",
         tabAtlas = "الأطلس",
+        tabLab = "المختبر",
         tabQuiz = "التعلم",
         tabAiTutor = "الذكاء الطبي",
         modeHeart3d = "القلب 3D",
@@ -305,6 +307,7 @@ object AppLocalization {
     private val japaneseStrings = englishStrings.copy(
         tabExplore = "スタジオ",
         tabAtlas = "解剖図鑑",
+        tabLab = "ラボ",
         tabQuiz = "学習",
         tabAiTutor = "AI講師",
         modeHeart3d = "心臓 3D",
@@ -334,6 +337,7 @@ object AppLocalization {
     private val chineseStrings = englishStrings.copy(
         tabExplore = "实验室",
         tabAtlas = "图谱",
+        tabLab = "实验",
         tabQuiz = "学习",
         tabAiTutor = "AI导师",
         modeHeart3d = "心脏 3D",

@@ -30,6 +30,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ai.AiComplexityLevel
 import com.example.ai.AiQuickAction
 import com.example.i18n.UiStrings
 import com.example.viewmodel.AiChatMessage
@@ -73,15 +75,6 @@ fun AiTutorScreen(
         }
     }
 
-    val quickChips = listOf(
-        AiQuickAction.EXPLAIN_PHYSIOLOGY to "Explain Physiology",
-        AiQuickAction.COMPARE_STRUCTURE to "Compare",
-        AiQuickAction.CLINICAL_CORRELATES to "Clinical Correlates",
-        AiQuickAction.QUIZ_ME to "Quiz Me",
-        AiQuickAction.SIMPLIFY_TERMS to "Simplify Terms",
-        AiQuickAction.SUMMARIZE_SYSTEM to "Summarize System"
-    )
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -105,7 +98,7 @@ fun AiTutorScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = strings.tabAiTutor,
+                        text = "${strings.tabAiTutor} 2.0",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
@@ -139,16 +132,39 @@ fun AiTutorScreen(
             }
         }
 
+        // Complexity Level Selector (Beginner / Intermediate / Advanced)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Depth:",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            AiComplexityLevel.entries.forEach { level ->
+                FilterChip(
+                    selected = state.aiComplexity == level,
+                    onClick = { viewModel.setAiComplexity(level) },
+                    label = { Text(level.label) },
+                    modifier = Modifier.testTag("ai_level_${level.name.lowercase()}")
+                )
+            }
+        }
+
         // Disclaimer pill
         Surface(
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
             shape = RoundedCornerShape(12.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -166,24 +182,20 @@ fun AiTutorScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Quick action chips
+        // Contextual Quick Actions (all 10 actions from AiQuickAction)
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(quickChips) { (action, label) ->
+            items(AiQuickAction.entries) { action ->
                 AssistChip(
                     onClick = { if (!isBusy) viewModel.askAi(prompt = "", quickAction = action) },
                     enabled = !isBusy,
-                    label = { Text(label) },
+                    label = { Text(action.label) },
                     modifier = Modifier.testTag("ai_quick_${action.name.lowercase()}")
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
 
         // Transcript
         LazyColumn(
@@ -204,12 +216,12 @@ fun AiTutorScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Ask about any structure, pathway, or clinical correlation",
+                                text = "Context-Aware Medical Anatomy Tutor",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Select any organ, bone, muscle, or gland in 3D Studio to attach live English & Latin Terminologia Anatomica context automatically. Replies adapt to your selected language (${state.resolvedLanguage.nativeLabel}).",
+                                text = "Choose Beginner, Intermediate, or Advanced depth above. Select any organ in 3D Studio to attach live English, Latin (TA2), and Arabic context automatically.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

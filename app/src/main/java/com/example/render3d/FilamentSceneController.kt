@@ -237,7 +237,6 @@ class FilamentSceneController(
             val mat = FloatArray(16)
 
             for (entity in asset.entities) {
-                entityToPack[entity] = LoadedGlbPack(spec, asset, layerMap, baseCenters, rootOffset)
                 val rawName = (asset.getName(entity) ?: "").lowercase()
                 layerMap[entity] = inferDissectionLayer(spec, rawName)
 
@@ -252,13 +251,13 @@ class FilamentSceneController(
                     baseCenters[entity] = floatArrayOf(0f, 0f, 0f)
                 }
 
-                // Tweak rough biological shading for anatomical realism
+                // Apply scientifically grounded PBR tissue coloring & surface roughness
                 val ri = rm.getInstance(entity)
                 if (ri != 0) {
                     val primCount = rm.getPrimitiveCount(ri)
                     for (p in 0 until primCount) {
                         val mi = rm.getMaterialInstanceAt(ri, p)
-                        applyTissueMaterialDefaults(mi, spec)
+                        applyTissueMaterialDefaults(mi, spec, rawName)
                     }
                 }
             }
@@ -286,20 +285,71 @@ class FilamentSceneController(
         }
     }
 
-    private fun applyTissueMaterialDefaults(mi: com.google.android.filament.MaterialInstance, spec: GlbPackSpec) {
+    private fun applyTissueMaterialDefaults(
+        mi: com.google.android.filament.MaterialInstance,
+        spec: GlbPackSpec,
+        nodeLower: String
+    ) {
         val mat = mi.material
         if (mat.hasParameter("roughnessFactor")) {
             val rough = when {
-                BodySystem.SKELETAL in spec.systems -> 0.58f
-                BodySystem.MUSCULAR in spec.systems -> 0.48f
-                BodySystem.INTEGUMENTARY in spec.systems -> 0.65f
-                else -> 0.34f // moist visceral serosa
+                BodySystem.SKELETAL in spec.systems -> 0.56f
+                BodySystem.MUSCULAR in spec.systems -> 0.46f
+                BodySystem.INTEGUMENTARY in spec.systems -> 0.64f
+                "cartilage" in nodeLower -> 0.40f
+                else -> 0.30f // moist visceral serosa
             }
             mi.setParameter("roughnessFactor", rough)
         }
         if (mat.hasParameter("metallicFactor")) {
             mi.setParameter("metallicFactor", 0.02f)
         }
+        if (mat.hasParameter("baseColorFactor")) {
+            val c = tissueColorForNode(spec, nodeLower)
+            mi.setParameter("baseColorFactor", c[0], c[1], c[2], 1.0f)
+        }
+    }
+
+    private fun tissueColorForNode(spec: GlbPackSpec, nameLower: String): FloatArray = when {
+        "vein" in nameLower || "vena" in nameLower || "cava" in nameLower || "jugular" in nameLower ->
+            floatArrayOf(0.18f, 0.38f, 0.72f)
+        "arter" in nameLower || "aort" in nameLower || "heart" in nameLower || "ventric" in nameLower || "atri" in nameLower ->
+            floatArrayOf(0.76f, 0.16f, 0.20f)
+        "liver" in nameLower || "hepat" in nameLower ->
+            floatArrayOf(0.46f, 0.16f, 0.13f)
+        "gall" in nameLower || "bile" in nameLower ->
+            floatArrayOf(0.32f, 0.52f, 0.20f)
+        "lung" in nameLower || "pulmon" in nameLower || "alveol" in nameLower ->
+            floatArrayOf(0.84f, 0.56f, 0.56f)
+        "trachea" in nameLower || "bronch" in nameLower || "laryn" in nameLower || "cartilage" in nameLower ->
+            floatArrayOf(0.72f, 0.79f, 0.85f)
+        "stomach" in nameLower || "gastr" in nameLower || "intestin" in nameLower || "colon" in nameLower || "esophag" in nameLower ->
+            floatArrayOf(0.80f, 0.52f, 0.44f)
+        "kidney" in nameLower || "renal" in nameLower || "spleen" in nameLower ->
+            floatArrayOf(0.50f, 0.18f, 0.22f)
+        "pancrea" in nameLower || "thyroid" in nameLower || "adrenal" in nameLower || "pituit" in nameLower || "pineal" in nameLower ->
+            floatArrayOf(0.86f, 0.66f, 0.34f)
+        "bladder" in nameLower || "ureter" in nameLower || "urethr" in nameLower ->
+            floatArrayOf(0.86f, 0.70f, 0.54f)
+        "brain" in nameLower || "cereb" in nameLower || "nerve" in nameLower || "spinal" in nameLower ->
+            floatArrayOf(0.88f, 0.81f, 0.62f)
+        "uterus" in nameLower || "ovary" in nameLower || "fallopian" in nameLower || "vagina" in nameLower || "prostat" in nameLower || "test" in nameLower ->
+            floatArrayOf(0.78f, 0.44f, 0.52f)
+        BodySystem.LYMPHATIC in spec.systems || "lymph" in nameLower || "thymus" in nameLower ->
+            floatArrayOf(0.32f, 0.68f, 0.46f)
+        BodySystem.MUSCULAR in spec.systems ->
+            floatArrayOf(0.68f, 0.22f, 0.24f)
+        BodySystem.INTEGUMENTARY in spec.systems ->
+            floatArrayOf(0.85f, 0.70f, 0.58f)
+        BodySystem.SKELETAL in spec.systems ->
+            floatArrayOf(0.88f, 0.85f, 0.76f)
+        BodySystem.ENDOCRINE in spec.systems ->
+            floatArrayOf(0.86f, 0.66f, 0.34f)
+        BodySystem.URINARY in spec.systems ->
+            floatArrayOf(0.56f, 0.26f, 0.28f)
+        BodySystem.REPRODUCTIVE in spec.systems ->
+            floatArrayOf(0.78f, 0.46f, 0.54f)
+        else -> floatArrayOf(0.74f, 0.48f, 0.46f)
     }
 
     private fun inferDissectionLayer(spec: GlbPackSpec, nameLower: String): DissectionLayer {
@@ -350,20 +400,25 @@ class FilamentSceneController(
                 }
 
                 val hiddenByDissection = layer.depthIndex < snap.dissectionDepth
+                val hiddenByUser = snap.hiddenStructureIds.isNotEmpty() &&
+                    snap.hiddenStructureIds.any { hiddenId ->
+                        val st = AnatomyCatalog.findById(hiddenId)
+                        st != null && st.glbNodeHints.any { h -> h.lowercase() in nodeLower }
+                    }
                 val hiddenByIsolate = snap.isolateSelected && snap.selectedId != null && !isSelectedEntity
-                val visible = packVisibleBySystem && !hiddenByDissection && !clippedByPlane && !hiddenByIsolate
+                val visible = packVisibleBySystem && !hiddenByDissection && !hiddenByUser && !clippedByPlane && !hiddenByIsolate
 
                 rm.setLayerMask(ri, 0xFF, if (visible) 0x01 else 0x00)
 
-                // Highlight selected nodes cleanly
+                // Highlight selected nodes or apply clinical X-ray blue-cyan rim tint
                 val primCount = rm.getPrimitiveCount(ri)
                 for (p in 0 until primCount) {
                     val mi = rm.getMaterialInstanceAt(ri, p)
                     if (mi.material.hasParameter("emissiveFactor")) {
-                        if (isSelectedEntity) {
-                            mi.setParameter("emissiveFactor", 0.16f, 0.72f, 0.85f)
-                        } else {
-                            mi.setParameter("emissiveFactor", 0.0f, 0.0f, 0.0f)
+                        when {
+                            isSelectedEntity -> mi.setParameter("emissiveFactor", 0.16f, 0.72f, 0.85f)
+                            snap.xrayMode -> mi.setParameter("emissiveFactor", 0.08f, 0.20f, 0.28f)
+                            else -> mi.setParameter("emissiveFactor", 0.0f, 0.0f, 0.0f)
                         }
                     }
                 }
@@ -447,7 +502,7 @@ class FilamentSceneController(
         if (structure.anchorZ < -0.1f) targetYaw = 165f
     }
 
-    fun pickAt(screenX: Float, screenY: Float) {
+    fun pickAt(screenX: Float, screenY: Float, focusOnPick: Boolean = false) {
         val fx = screenX.toInt().coerceIn(0, viewportW - 1)
         val fy = (viewportH - screenY.toInt()).coerceIn(0, viewportH - 1)
         view.pick(fx, fy, mainHandler) { result ->
@@ -464,6 +519,16 @@ class FilamentSceneController(
                     rawNodeName = rawName,
                     preferredSystem = pack?.spec?.systems?.firstOrNull()
                 )
+                if (focusOnPick) {
+                    val center = pack?.nodeBaseCenters?.get(picked)
+                    if (center != null) {
+                        targetPanX = center[0].coerceIn(-0.6f, 0.6f)
+                        targetPanY = center[1].coerceIn(-0.9f, 0.9f)
+                        targetZoom = 1.12f
+                    } else if (matched != null) {
+                        focusOnStructure(matched)
+                    }
+                }
                 applyRenderState(latestConfig)
                 onNodePicked(
                     PickedMeshNode(

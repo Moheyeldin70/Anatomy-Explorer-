@@ -752,8 +752,77 @@ private fun StatsAndSyncSection(
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 StatMiniCard("Mastered", "$masteredCount", Icons.Filled.AutoAwesome, Modifier.weight(1f))
-                StatMiniCard("Bookmarks", "${state.bookmarks.size}", Icons.Filled.MenuBook, Modifier.weight(1f))
-                StatMiniCard("Quiz Accuracy", if (totalAnswers > 0) "${(totalCorrect * 100 / totalAnswers)}%" else "--", Icons.Filled.School, Modifier.weight(1f))
+                StatMiniCard("Due Review", "${state.dueForReviewCount}", Icons.Filled.Timer, Modifier.weight(1f))
+                StatMiniCard("Accuracy", if (totalAnswers > 0) "${(totalCorrect * 100 / totalAnswers)}%" else "--", Icons.Filled.School, Modifier.weight(1f))
+            }
+        }
+
+        // Weak-Area Detection + Adaptive Launch
+        item {
+            val weakSystems = remember(state.learningProgress) {
+                val progMap = state.learningProgress.associateBy { it.itemId }
+                AnatomyCatalog.allStructures
+                    .groupBy { it.system }
+                    .map { (sys, list) ->
+                        val avg = list.map { progMap[it.id]?.masteryLevel ?: 0 }.average()
+                        sys to avg
+                    }
+                    .sortedBy { it.second }
+                    .take(3)
+            }
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Weak-Area Focus & Spaced Repetition", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    weakSystems.forEach { (sys, avg) ->
+                        Column {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(strings.systemName(sys), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                                Text("${avg.toInt()}%", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                            LinearProgressIndicator(
+                                progress = { (avg / 100.0).toFloat().coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth().height(5.dp)
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { viewModel.setQuizMode(QuizMode.ADAPTIVE) },
+                        modifier = Modifier.fillMaxWidth().testTag("start_adaptive_quiz_button")
+                    ) {
+                        Text("Practice Weak Areas (Adaptive Quiz)")
+                    }
+                }
+            }
+        }
+
+        // Achievements
+        item {
+            val badges = listOf(
+                Triple("First Note", state.studyNotes.isNotEmpty(), "Attach a study note"),
+                Triple("Curator", state.customCollections.isNotEmpty(), "Build a collection"),
+                Triple("5 Bookmarks", state.bookmarks.size >= 5, "Save 5 structures"),
+                Triple("Scholar", masteredCount >= 3, "Master 3 items (80%+)")
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(badges) { (title, unlocked, hint) ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (unlocked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                            Text(
+                                text = if (unlocked) "★ $title" else title,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (unlocked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
             }
         }
 

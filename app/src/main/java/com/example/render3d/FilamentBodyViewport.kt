@@ -128,6 +128,7 @@ fun FilamentBodyViewport(
                 var downX = 0f
                 var downY = 0f
                 var downTime = 0L
+                var lastTapTime = 0L
                 var prevSpan = 0f
                 var prevMidX = 0f
                 var prevMidY = 0f
@@ -202,10 +203,13 @@ fun FilamentBodyViewport(
                                 true
                             }
                             MotionEvent.ACTION_UP -> {
+                                val now = System.currentTimeMillis()
                                 val dist = hypot(event.x - downX, event.y - downY)
-                                val elapsed = System.currentTimeMillis() - downTime
+                                val elapsed = now - downTime
                                 if (!multiTouchActive && dist < 20f && elapsed < 300L) {
-                                    controller.pickAt(event.x, event.y)
+                                    val isDoubleTap = (now - lastTapTime) < 320L
+                                    lastTapTime = if (isDoubleTap) 0L else now
+                                    controller.pickAt(event.x, event.y, focusOnPick = isDoubleTap)
                                 }
                                 true
                             }
